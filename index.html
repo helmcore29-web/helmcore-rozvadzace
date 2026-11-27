@@ -1,1 +1,385 @@
+<!DOCTYPE html>
+<html lang="sk" translate="no">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="google" content="notranslate" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HelMcore Rozvádzače — Projektovanie &amp; CAD</title>
+  <link rel="icon" href="logo.png.webp" type="image/webp" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root {
+      --bg-dark: #0b1120;
+      --bg-panel: #1e293b;
+      --bg-light: #f8fafc;
+      --border: #334155;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --text-white: #f8fafc;
+      --text-muted: #94a3b8;
+      --ok: #16a34a;
+      --danger: #dc2626;
+    }
 
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg-dark);
+      color: var(--text-white);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Horná lišta v štýle HelMcore ERP */
+    .topbar {
+      height: 54px;
+      background: #070b14;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand img {
+      width: 34px;
+      height: 34px;
+      object-fit: contain;
+      border-radius: 6px;
+      background: #1e293b;
+      padding: 2px;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .top-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-badge {
+      font-size: 12px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .status-badge.online {
+      background: rgba(22, 163, 74, 0.18);
+      border-color: var(--ok);
+      color: #86efac;
+    }
+
+    .btn {
+      padding: 7px 14px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      color: var(--text-white);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+
+    .btn:hover { background: #334155; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-danger { background: #7f1d1d; border-color: var(--danger); }
+
+    /* Prihlasovacia obrazovka */
+    .auth-wrapper {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+
+    .auth-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 20px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .auth-header img {
+      width: 48px;
+      height: 48px;
+      object-fit: contain;
+    }
+
+    .form-group {
+      margin-bottom: 14px;
+    }
+
+    .form-group label {
+      display: block;
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+
+    .form-group input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 13px;
+    }
+
+    .msg {
+      margin-top: 12px;
+      font-size: 12px;
+      color: #fca5a5;
+      min-height: 18px;
+    }
+
+    /* Hlavná pracovná plocha po prihlásení */
+    .app-workspace {
+      flex: 1;
+      display: none;
+      grid-template-columns: 280px 1fr 320px;
+      min-height: 0;
+    }
+
+    .side-col {
+      background: #111827;
+      border-right: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+    }
+
+    .side-col.right {
+      border-right: none;
+      border-left: 1px solid var(--border);
+    }
+
+    .center-stage {
+      background: #1e293b;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow: auto;
+    }
+
+    .placeholder-sheet {
+      width: 100%;
+      max-width: 1100px;
+      height: 700px;
+      background: #ffffff;
+      color: #0f172a;
+      border: 2px solid #0f172a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 30px;
+      box-shadow: 0 15px 40px rgba(0,0,0,0.4);
+    }
+
+    .section-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Horná lišta -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="logo.png.webp" alt="HelMcore Logo" onerror="this.style.display='none'" />
+      <div>
+        <div class="brand-title">HelMcore Rozvádzače PRO</div>
+        <div class="brand-sub">Verzia 0.1 — Základná kostra &amp; Supabase prepojenie</div>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="connStatus" class="status-badge">Neprihlásený</span>
+      <button class="btn" onclick="toggleFullScreen()">Celá obrazovka (F11)</button>
+      <button id="btnLogout" class="btn btn-danger" style="display:none;" onclick="handleLogout()">Odhlásiť</button>
+    </div>
+  </header>
+
+  <!-- KROK 1: Prihlásenie a napojenie na Supabase (ako v ERP) -->
+  <main id="authScreen" class="auth-wrapper">
+    <div class="auth-card">
+      <div class="auth-header">
+        <img src="logo.png.webp" alt="Logo" onerror="this.style.display='none'" />
+        <div>
+          <h2 style="font-size:17px;">Prihlásenie do systému</h2>
+          <p style="font-size:12px;color:#94a3b8;">Použi rovnaké Supabase údaje a účet ako v HelMcore ERP</p>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Supabase Project URL</label>
+        <input type="text" id="sbUrl" placeholder="https://xxxxxxxx.supabase.co" />
+      </div>
+      <div class="form-group">
+        <label>Supabase Anon Key</label>
+        <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI..." />
+      </div>
+      <hr style="border:none;border-top:1px solid #334155;margin:16px 0;" />
+      <div class="form-group">
+        <label>Firemný e-mail</label>
+        <input type="email" id="userEmail" placeholder="meno@helmcore.sk" />
+      </div>
+      <div class="form-group">
+        <label>Heslo</label>
+        <input type="password" id="userPass" placeholder="••••••••" />
+      </div>
+
+      <button class="btn btn-primary" style="width:100%;padding:10px;" onclick="handleLogin()">Prihlásiť a spustiť aplikáciu</button>
+      <button class="btn" style="width:100%;padding:8px;margin-top:8px;" onclick="enterOfflineDemo()">Spustiť zatiaľ bez prihlásenia (Test rozhrania)</button>
+      <div id="authMsg" class="msg"></div>
+    </div>
+  </main>
+
+  <!-- Pracovná plocha CAD (pripravená na Krok 2) -->
+  <section id="workspaceScreen" class="app-workspace">
+    <aside class="side-col">
+      <div class="section-title">Zákazky &amp; Knižnica NOARK</div>
+      <p style="font-size:12.5px;color:#cbd5e1;line-height:1.5;">
+        Kostra aplikácie beží. V <strong>Kroku 2</strong> sem vložíme strom projektov zo Supabase a reálnu stromovú knižnicu prvkov NOARK.
+      </p>
+    </aside>
+
+    <div class="center-stage">
+      <div class="placeholder-sheet">
+        <h2 style="margin-bottom:10px;">Výkresové plátno A3 pripravené (Krok 1 hotový)</h2>
+        <p style="color:#475569;max-width:560px;line-height:1.5;">
+          V ďalšom kroku sem vybudujeme čistý technický výkres so skutočnými elektrotechnickými značkami (SVG schémy pre 1-pól a 3-pól, prípojnice L1-L2-L3-N-PE, svorkovnice a spodnú tabuľku vývodov).
+        </p>
+      </div>
+    </div>
+
+    <aside class="side-col right">
+      <div class="section-title">Vlastnosti &amp; Oteplenie STN EN 61439</div>
+      <p style="font-size:12.5px;color:#cbd5e1;line-height:1.5;">
+        Pravý inžiniersky panel pripravený pre Krok 3 a Krok 4.
+      </p>
+    </aside>
+  </section>
+
+  <script>
+    let sb = null;
+
+    // Načítanie uložených Supabase kľúčov v PC
+    window.addEventListener('DOMContentLoaded', async () => {
+      const savedUrl = localStorage.getItem('hc_sb_url') || '';
+      const savedKey = localStorage.getItem('hc_sb_key') || '';
+      document.getElementById('sbUrl').value = savedUrl;
+      document.getElementById('sbKey').value = savedKey;
+
+      if (savedUrl && savedKey && window.supabase) {
+        sb = window.supabase.createClient(savedUrl, savedKey);
+        const { data } = await sb.auth.getSession();
+        if (data?.session?.user) {
+          showWorkspace(data.session.user.email, true);
+        }
+      }
+    });
+
+    async function handleLogin() {
+      const msg = document.getElementById('authMsg');
+      msg.textContent = 'Pripájam sa k Supabase...';
+
+      const url = document.getElementById('sbUrl').value.trim();
+      const key = document.getElementById('sbKey').value.trim();
+      const email = document.getElementById('userEmail').value.trim();
+      const password = document.getElementById('userPass').value;
+
+      if (!url || !key || !email || !password) {
+        msg.textContent = 'Vyplň Supabase URL, Anon Key, e-mail aj heslo.';
+        return;
+      }
+
+      try {
+        sb = window.supabase.createClient(url, key);
+        const { data, error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          msg.textContent = 'Chyba prihlásenia: ' + error.message;
+          return;
+        }
+        localStorage.setItem('hc_sb_url', url);
+        localStorage.setItem('hc_sb_key', key);
+        showWorkspace(data.user.email, true);
+      } catch (e) {
+        msg.textContent = 'Nepodarilo sa spojiť so Supabase URL.';
+      }
+    }
+
+    function enterOfflineDemo() {
+      showWorkspace('Lokálny režim', false);
+    }
+
+    function showWorkspace(label, isOnline) {
+      document.getElementById('authScreen').style.display = 'none';
+      document.getElementById('workspaceScreen').style.display = 'grid';
+      document.getElementById('btnLogout').style.display = 'inline-block';
+
+      const badge = document.getElementById('connStatus');
+      badge.textContent = isOnline ? 'Supabase: ' + label : label;
+      badge.className = isOnline ? 'status-badge online' : 'status-badge';
+    }
+
+    async function handleLogout() {
+      if (sb) await sb.auth.signOut();
+      location.reload();
+    }
+
+    function toggleFullScreen() {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.();
+      } else {
+        document.exitFullscreen?.();
+      }
+    }
+  </script>
+</body>
+</html>
