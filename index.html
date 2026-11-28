@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Rozvádzače" />
-  <title>HelMcore Rozvádzače PRO — v0.7</title>
+  <title>HelMcore Rozvádzače PRO — v0.8</title>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="logo.png.webp" type="image/webp" />
   <link rel="apple-touch-icon" href="logo.png.webp" />
@@ -103,7 +103,11 @@
       width: 100%; padding: 6px 8px; border-radius: 5px;
       border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 12px;
     }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+      outline: none; border-color: #38bdf8;
+    }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
     .msg { margin-top: 10px; font-size: 12px; color: #fca5a5; min-height: 16px; }
 
     /* Lišta listov */
@@ -133,7 +137,7 @@
 
     /* Pracovná plocha */
     .app-workspace {
-      flex: 1; display: none; grid-template-columns: 320px minmax(0, 1fr) 360px; min-height: 0;
+      flex: 1; display: none; grid-template-columns: 325px minmax(0, 1fr) 375px; min-height: 0;
     }
     .app-workspace.wide-canvas { grid-template-columns: minmax(0, 1fr); }
     .app-workspace.wide-canvas .side-col { display: none; }
@@ -154,7 +158,7 @@
       display: flex; justify-content: space-between; align-items: center; gap: 6px;
     }
 
-    .cat-scroll { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+    .cat-scroll { max-height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
     .cat-row {
       background: #0f172a; border: 1px solid #334155; border-radius: 5px;
       padding: 6px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px;
@@ -189,12 +193,31 @@
       margin: 8px 0;
     }
 
+    .custom-brand-box {
+      background: rgba(2, 132, 199, 0.10);
+      border: 1px solid #0284c7;
+      border-radius: 6px;
+      padding: 8px;
+      margin: 8px 0;
+    }
+
     .reserve-bar {
       padding: 7px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 700; margin-top: 6px;
       border: 1px solid #334155; background: #0f172a;
     }
 
-    /* Výkresové plátno od okraja po okraj */
+    /* Modálne okno pre pridanie vlastného prístroja do katalógu */
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.72);
+      display: none; align-items: center; justify-content: center; z-index: 999; padding: 16px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-box {
+      width: 100%; max-width: 440px; background: var(--bg-card);
+      border: 1px solid var(--border); border-radius: 10px; padding: 18px;
+    }
+
+    /* Výkresové plátno A3 */
     .center-stage {
       background: #273244; overflow: auto; padding: 12px;
       display: block; min-width: 0; min-height: 0; -webkit-overflow-scrolling: touch;
@@ -258,7 +281,7 @@
     @media print {
       @page { size: A3 landscape; margin: 6mm; }
       body { background: #fff; height: auto; overflow: visible; }
-      .topbar, .sheets-bar, .side-col, .auth-wrapper, .mobile-nav { display: none !important; }
+      .topbar, .sheets-bar, .side-col, .auth-wrapper, .mobile-nav, .modal-bg { display: none !important; }
       .app-workspace { display: block !important; }
       .center-stage { display: block !important; padding: 0; background: #fff; overflow: visible; }
       .stage-inner { display: block; }
@@ -276,8 +299,8 @@
     <div class="brand">
       <img src="logo.png.webp" alt="Logo" onerror="this.style.display='none'" />
       <div>
-        <div class="brand-title">HelMcore Rozvádzače PRO — v0.7</div>
-        <div class="brand-sub">L-koleno prívodu • Plné vedenie N až hore • Sústava per-list (TN-C -> TN-C-S)</div>
+        <div class="brand-title">HelMcore Rozvádzače PRO — v0.8</div>
+        <div class="brand-sub">NOARK • EATON • HAGER • OEZ • SCHNEIDER • Vlastné skrine &amp; prístroje</div>
       </div>
     </div>
     <div class="top-right">
@@ -318,11 +341,10 @@
     </div>
   </main>
 
-  <!-- Lišta listov + Voľba sústavy pre konkrétny list + 1P/3P + Zoom -->
+  <!-- Lišta listov -->
   <nav id="sheetsBar" class="sheets-bar">
     <div class="sheet-tabs" id="sheetTabsContainer"></div>
     <div class="sheet-controls">
-      <!-- Rýchla voľba sústavy priamo pre AKTÍVNY LIST (napr. List 1 = TN-C, List 2 = TN-C-S) -->
       <select id="sheetEarthingQuick" title="Sústava na tomto liste" style="padding:4px 7px;border-radius:5px;background:#0b1120;color:#38bdf8;border:1px solid #334155;font-size:11.5px;font-weight:700;" onchange="changeActiveSheetEarthing(this.value)">
         <option value="TN-C">Tento list: TN-C</option>
         <option value="TN-C-S">Tento list: TN-C-S</option>
@@ -348,24 +370,28 @@
 
   <!-- Pracovná plocha -->
   <section id="workspaceScreen" class="app-workspace" data-mob="canvas">
-    <!-- Ľavý panel: Katalóg NOARK & Schematické značky -->
+    <!-- Ľavý panel: Katalóg + Vlastné prístroje -->
     <aside class="side-col left">
       <div class="panel-card">
         <div class="section-title">
-          <span>Prvky NOARK &amp; Značky</span>
-          <select id="catFilter" style="width:150px;padding:3px 5px;font-size:11px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;" onchange="renderNoarkCatalog()">
-            <option value="ALL">Všetky prvky a značky</option>
+          <span>Katalóg &amp; Vlastné prvky</span>
+          <button class="btn btn-success" style="padding:3px 7px;font-size:10.5px;" onclick="openCustomModal()">+ Vlastný prvok</button>
+        </div>
+        <div class="form-group">
+          <select id="catFilter" onchange="renderNoarkCatalog()">
+            <option value="ALL">Všetky kategórie a značky</option>
+            <option value="CUSTOM">⭐ Moje uložené vlastné prvky</option>
             <option value="IN_PEN">Prívod &amp; Bod PEN->PE+N</option>
             <option value="SPD">Prepäťovky (TN-C / TN-S / DC)</option>
             <option value="RCD">Chrániče AC/A/F/B/G/S</option>
             <option value="MCB">Ističe 6kA / 10kA / DC</option>
             <option value="RCBO">Chráničoističe RCBO</option>
             <option value="CTRL">Stýkače, relé &amp; ovládanie</option>
-            <option value="SMART">Meranie kWh &amp; 24V DC</option>
+            <option value="SMART">Meranie kWh &amp; 24V DC / Smart</option>
           </select>
         </div>
         <div class="form-group">
-          <input type="text" id="catSearch" placeholder="Hľadať (prívod, PEN, T1+T2, 25A, tlačidlo, signálka)..." oninput="renderNoarkCatalog()" />
+          <input type="text" id="catSearch" placeholder="Hľadať (Eaton, Noark, PEN, T1+T2, 25A, 24V)..." oninput="renderNoarkCatalog()" />
         </div>
         <div class="cat-scroll" id="noarkCatalogBox"></div>
       </div>
@@ -387,8 +413,8 @@
     <!-- Pravý panel -->
     <aside class="side-col right">
       <div class="r-tabs">
-        <button id="rtabSupply" class="r-tab active" onclick="setRightTab('supply')">Sústava/List</button>
-        <button id="rtabEdit" class="r-tab" onclick="setRightTab('edit')">Prvok/N/Väzby</button>
+        <button id="rtabSupply" class="r-tab active" onclick="setRightTab('supply')">Skriňa/Sústava</button>
+        <button id="rtabEdit" class="r-tab" onclick="setRightTab('edit')">Prvok/Značka</button>
         <button id="rtabBom" class="r-tab" onclick="setRightTab('bom')">Kusovník</button>
         <button id="rtabMeta" class="r-tab" onclick="setRightTab('meta')">Pečiatka</button>
       </div>
@@ -406,11 +432,79 @@
     </aside>
   </section>
 
+  <!-- Modálne okno: Pridať vlastný prístroj (Eaton, Hager, OEZ, Ampio...) do katalógu -->
+  <div id="customItemModal" class="modal-bg">
+    <div class="modal-box">
+      <div class="section-title">
+        <span>Pridať vlastný prístroj do katalógu</span>
+        <button class="btn btn-danger" style="padding:2px 7px;" onclick="closeCustomModal()">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Výrobca (Eaton, Hager, OEZ...)</label>
+          <input type="text" id="custBrand" placeholder="napr. EATON" value="EATON" />
+        </div>
+        <div class="form-group">
+          <label>Schematická značka v schéme</label>
+          <select id="custKind">
+            <option value="MCB">Istič (MCB)</option>
+            <option value="RCD">Prúdový chránič (RCD)</option>
+            <option value="RCBO">Chráničoistič (RCBO)</option>
+            <option value="MAIN_SW">Hlavný vypínač / Odpínač</option>
+            <option value="SPD">Prepäťová ochrana (SPD)</option>
+            <option value="CONTACTOR">Stýkač s cievkou A1/A2</option>
+            <option value="RELAY">Impulzné / Časové / Pomocné relé</option>
+            <option value="CTRL_SYM">Tlačidlo / Prepínač / STOP</option>
+            <option value="SIGNAL_LED">Signálka LED</option>
+            <option value="METER">Elektromer (kWh)</option>
+            <option value="PSU_24V">Zdroj 24V DC / Smart modul</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Presné typové označenie (zobrazí sa v schéme aj v kusovníku)</label>
+        <input type="text" id="custModel" placeholder="napr. PL7-B16/1 alebo PF7-40/4/003-A alebo Ampio MREL-8s" />
+      </div>
+      <div class="grid-3">
+        <div class="form-group">
+          <label>Póly</label>
+          <select id="custPoles">
+            <option value="1P">1P</option>
+            <option value="1P+N">1P+N</option>
+            <option value="2P">2P</option>
+            <option value="3P">3P</option>
+            <option value="3P+N">3P+N</option>
+            <option value="4P">4P</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Prúd / Hodnota [A]</label>
+          <input type="number" step="0.5" id="custCurrent" value="16" />
+        </div>
+        <div class="form-group">
+          <label>Počet modulov [TE]</label>
+          <input type="number" step="0.5" id="custTe" value="1" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Stratový výkon Pv [W] (pre oteplenie)</label>
+          <input type="number" step="0.1" id="custPv" value="2.2" />
+        </div>
+        <div class="form-group">
+          <label>Objednávací / Katalógový kód</label>
+          <input type="text" id="custOrderCode" placeholder="napr. 262672" />
+        </div>
+      </div>
+      <button class="btn btn-success" style="width:100%;justify-content:center;padding:9px;margin-top:6px;" onclick="saveNewCustomCatalogItem()">💾 Uložiť do katalógu a vložiť</button>
+    </div>
+  </div>
+
   <!-- Mobilná spodná navigácia -->
   <footer id="mobileNav" class="mobile-nav">
     <button id="mnavCanvas" class="mob-btn active" onclick="setMobileView('canvas')"><span>📐</span><span>Výkres</span></button>
-    <button id="mnavSupply" class="mob-btn" onclick="setMobileView('supply')"><span>⚡</span><span>Sústava</span></button>
-    <button id="mnavCatalog" class="mob-btn" onclick="setMobileView('catalog')"><span>➕</span><span>Vložiť</span></button>
+    <button id="mnavSupply" class="mob-btn" onclick="setMobileView('supply')"><span>⚡</span><span>Skriňa/Sieť</span></button>
+    <button id="mnavCatalog" class="mob-btn" onclick="setMobileView('catalog')"><span>➕</span><span>Katalóg</span></button>
     <button id="mnavEdit" class="mob-btn" onclick="setMobileView('edit')"><span>🔗</span><span>Prvok</span></button>
     <button id="mnavBom" class="mob-btn" onclick="setMobileView('bom')"><span>📋</span><span>Kusovník</span></button>
   </footer>
@@ -459,65 +553,146 @@ let activeRightTab = 'supply';
 let zoomMode = 'FIT';
 
 /* ============================================================================
-   2. KATALÓG PRVKOV NOARK + BOD ROZDELENIA PEN + OVLÁDACIE ZNAČKY
+   2. SKRINE VŠETKÝCH ZNAČIEK (EATON, HAGER, NOARK, HENSEL, RITTAL, SCHNEIDER...)
+      + MOŽNOSŤ ULOŽIŤ SI VLASTNÉ ROZVÁDZAČE
 ============================================================================ */
 const INCOMING_CABLES = [
   'CYKY-J 3x4', 'CYKY-J 3x6', 'CYKY-J 3x10', 'CYKY-J 3x16',
   'CYKY-O 2x6 (PEN)', 'CYKY-O 2x10 (PEN)',
   'CYKY-J 5x4', 'CYKY-J 5x6', 'CYKY-J 5x10', 'CYKY-J 5x16', 'CYKY-J 5x25',
   'CYKY-O 4x10 (PEN)', 'CYKY-O 4x16 (PEN)', 'CYKY-O 4x25 (PEN)',
-  'AYKY-J 4x16 (PEN)', 'AYKY-J 4x25 (PEN)', 'AYKY-J 4x35 (PEN)', 'AYKY-J 4x50 (PEN)'
+  'AYKY-J 4x16 (PEN)', 'AYKY-J 4x25 (PEN)', 'AYKY-J 4x35 (PEN)', 'AYKY-J 4x50 (PEN)',
+  '1-CXKH-R 5x10', 'N2XH-J 5x16'
 ];
 
-const BOARD_MODELS = [
-  { mount: 'ZAPUSTENÝ (podomietkový)', series: 'NOARK PNS (IP40, plastový zapustený)' },
-  { mount: 'ZAPUSTENÝ (podomietkový)', series: 'NOARK PMF (IP40, plechový zapustený)' },
-  { mount: 'PRISADENÝ (nástenný)',     series: 'NOARK PHS (IP65, plastový prisadený)' },
-  { mount: 'PRISADENÝ (nástenný)',     series: 'NOARK PNF (IP40, plastový nástenný)' },
-  { mount: 'PRIEMYSELNÝ (oceľoplech)', series: 'NOARK MF / Priemyselná skriňa IP54–IP65' },
-  { mount: 'PRIEMYSELNÝ (stojatý)',    series: 'Stojatý priemyselný rozvádzač IP55' }
+const DEFAULT_ENCLOSURE_PRESETS = [
+  // EATON
+  { label: 'EATON KLV (podomietkový IP30, plechové dvierka)', brand: 'EATON', model: 'KLV-36UPS-F', ip: 'IP30', mat: 'Plast / Plech dvere', mount: 'ZAPUSTENÝ (podomietkový)', mod: 36 },
+  { label: 'EATON KLV 4-radový (48/56M podomietkový IP30)', brand: 'EATON', model: 'KLV-48UPS-F', ip: 'IP30', mat: 'Plast / Plech dvere', mount: 'ZAPUSTENÝ (podomietkový)', mod: 48 },
+  { label: 'EATON IKA (priemyselný prisadený IP65)', brand: 'EATON', model: 'IKA-3/36-ST', ip: 'IP65', mat: 'Polykarbonát UV', mount: 'PRISADENÝ (nástenný)', mod: 36 },
+  { label: 'EATON BF-O / BF-U (oceľoplechový nástenný/zapustený IP30)', brand: 'EATON', model: 'BF-O-4/96-C', ip: 'IP30', mat: 'Oceľoplech', mount: 'PRIEMYSELNÝ (oceľoplech)', mod: 96 },
+  { label: 'EATON CS (oceľoplechová priemyselná skriňa IP66)', brand: 'EATON', model: 'CS-64/250', ip: 'IP66', mat: 'Oceľoplech', mount: 'PRIEMYSELNÝ (oceľoplech)', mod: 72 },
+  // HAGER
+  { label: 'HAGER Volta (podomietkový bytový/domový IP30)', brand: 'HAGER', model: 'VU36NE', ip: 'IP30', mat: 'Plast / Plech dvere', mount: 'ZAPUSTENÝ (podomietkový)', mod: 36 },
+  { label: 'HAGER Golf (prisadený / zapustený IP40)', brand: 'HAGER', model: 'VS312TD', ip: 'IP40', mat: 'Plast', mount: 'PRISADENÝ (nástenný)', mod: 36 },
+  { label: 'HAGER Vector (vonkajší / priemyselný IP65)', brand: 'HAGER', model: 'VE312F', ip: 'IP65', mat: 'Polykarbonát', mount: 'PRISADENÝ (nástenný)', mod: 36 },
+  { label: 'HAGER Vega D / Quadro (veľký rozvádzač IP41/IP55)', brand: 'HAGER', model: 'FD42DN', ip: 'IP41', mat: 'Oceľoplech', mount: 'PRIEMYSELNÝ (oceľoplech)', mod: 96 },
+  // NOARK
+  { label: 'NOARK PNS (podomietkový plastový IP40)', brand: 'NOARK', model: 'PNS 36T', ip: 'IP40', mat: 'Plast', mount: 'ZAPUSTENÝ (podomietkový)', mod: 36 },
+  { label: 'NOARK PHS (prisadený nástenný IP65)', brand: 'NOARK', model: 'PHS 36T', ip: 'IP65', mat: 'Plast ABS', mount: 'PRISADENÝ (nástenný)', mod: 36 },
+  { label: 'NOARK PMF / MF (plechový rozvádzač IP40)', brand: 'NOARK', model: 'PMF 48', ip: 'IP40', mat: 'Oceľoplech', mount: 'ZAPUSTENÝ (podomietkový)', mod: 48 },
+  // HENSEL / RITTAL / SCHNEIDER / OEZ / SCHRACK
+  { label: 'HENSEL KV / Mi (priemyselný / FVE rozvádzač IP65)', brand: 'HENSEL', model: 'KV 9336', ip: 'IP65', mat: 'Termoplast', mount: 'PRISADENÝ (nástenný)', mod: 36 },
+  { label: 'RITTAL AX / VX (oceľoplechový rozvádzač IP66)', brand: 'RITTAL', model: 'AX 1060.000', ip: 'IP66', mat: 'Oceľoplech', mount: 'PRIEMYSELNÝ (oceľoplech)', mod: 96 },
+  { label: 'SCHNEIDER Pragma / Kaedra (IP40 / IP65)', brand: 'SCHNEIDER', model: 'Kaedra 13984', ip: 'IP65', mat: 'Plast', mount: 'PRISADENÝ (nástenný)', mod: 36 },
+  { label: 'OEZ DistriTon / RNP (oceľoplechový rozvádzač)', brand: 'OEZ', model: 'RNP-3-42', ip: 'IP30', mat: 'Oceľoplech', mount: 'ZAPUSTENÝ (podomietkový)', mod: 42 },
+  { label: 'SCHRACK Modul 2000 / Baureihe (rozvádzač)', brand: 'SCHRACK', model: 'AK48', ip: 'IP65', mat: 'Plast / Oceľ', mount: 'PRISADENÝ (nástenný)', mod: 48 }
 ];
 
-const MODULE_SIZES = [8, 12, 18, 24, 36, 48, 54, 72, 96, 120, 144, 168, 192];
+const DEVICE_BRANDS = ['NOARK', 'EATON', 'HAGER', 'OEZ', 'SCHNEIDER', 'SCHRACK', 'FINDER', 'MEAN WELL', 'AMPIO', 'DEYE / FVE', 'VLASTNÉ'];
+const MODULE_SIZES = [4, 6, 8, 12, 18, 24, 36, 42, 48, 54, 56, 72, 96, 120, 144, 168, 192, 240];
 
-const NOARK_DB = [
-  // PRÍVOD & BOD ROZDELENIA PEN -> PE + N
-  { catId: 'Ex9BI-IN', group: 'IN_PEN', kind: 'MAIN_SW', makeIncoming: true, title: 'VSTUPNÝ HLAVNÝ VYPÍNAČ Ex9BI (Prívod -> Prípojnice)', desc: 'Vytvorí prívod zdola a za vypínačom zalomí prípojnice L/N', polesOpts: ['1P', '2P', '3P', '4P'], currents: [16, 20, 25, 32, 40, 63, 80, 100, 125], defPoles: '3P', defI: 40, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0.018 },
-  { catId: 'PEN-SPLIT', group: 'IN_PEN', kind: 'PEN_SPLIT', title: 'BOD ROZDELENIA PEN → PE + N (Mostík + MET)', desc: 'Normová značka prechodu siete TN-C na TN-C-S / TN-S s uzemnením MET', polesOpts: ['PEN -> PE + N'], defPoles: 'PEN -> PE + N', defI: 0, tePerPole: 2, pvPerPoleBase: 0, pvFactor: 0 },
-  { catId: 'Ex9BI', group: 'IN_PEN', kind: 'MAIN_SW', makeIncoming: false, title: 'NOARK Ex9BI — Vypínač / Odpínač na DIN (vývodový)', desc: '1P, 2P, 3P, 4P • 16A až 125A', polesOpts: ['1P', '2P', '3P', '4P'], currents: [16, 20, 25, 32, 40, 63, 80, 100, 125], defPoles: '3P', defI: 40, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0.018 },
+let customEnclosures = [];
+let customCatalogItems = [];
 
-  // PREPÄŤOVÉ OCHRANY PODĽA SÚSTAVY (TN-C / TN-C-S / TN-S / DC)
-  { catId: 'Ex9UE1+2-TNC', group: 'SPD', kind: 'SPD', title: 'NOARK Ex9UE1+2 — SPD T1+T2 pre TN-C (3+0 / 1+0)', desc: 'Pre vstupnú sieť TN-C pred rozdelením PEN (12.5kA / 25kA)', polesOpts: ['3P (3+0 TN-C)', '1P (1+0 1F TN-C)'], spdClass: 'T1+T2 TN-C', defPoles: '3P (3+0 TN-C)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.40, pvFactor: 0 },
-  { catId: 'Ex9UE1+2-TNS', group: 'SPD', kind: 'SPD', title: 'NOARK Ex9UE1+2 — SPD T1+T2 pre TN-S / TN-C-S (3+1 / 4+0)', desc: 'Pre 5-vodičovú TN-S / TN-C-S alebo 1F L+N+PE (12.5kA / 25kA)', polesOpts: ['4P (3+1 TN-S/TT)', '4P (4+0 TN-S)', '2P (1+1 1F TN-S)'], spdClass: 'T1+T2 TN-S', defPoles: '4P (3+1 TN-S/TT)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.40, pvFactor: 0 },
-  { catId: 'Ex9UE2-20', group: 'SPD', kind: 'SPD', title: 'NOARK Ex9UE2 20 — SPD T2 (podružný rozvádzač)', desc: '4P (3+1 TN-S), 3P (TN-C), 2P (1F) • 20/40kA', polesOpts: ['4P (3+1 TN-S)', '3P (3+0 TN-C)', '2P (1+1 1F)'], spdClass: 'T2 (20/40kA)', defPoles: '4P (3+1 TN-S)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.30, pvFactor: 0 },
-  { catId: 'Ex9UEP-PV', group: 'SPD', kind: 'SPD', title: 'NOARK Ex9UEP — FVE DC prepäťovka (1000V / 1500V)', desc: '3P (+ / - / PE) pre fotovoltiku', polesOpts: ['3P (DC 1000V)', '3P (DC 1500V)'], spdClass: 'T1+T2 PV DC', defPoles: '3P (DC 1000V)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0 },
+const BASE_CATALOG = [
+  { catId: 'Ex9BI-IN', defBrand: 'NOARK', group: 'IN_PEN', kind: 'MAIN_SW', makeIncoming: true, title: 'VSTUPNÝ HLAVNÝ VYPÍNAČ (Prívod -> Prípojnice)', desc: '1P–4P • 16A–125A (ľubovoľný výrobca Noark/Eaton/Hager...)', polesOpts: ['1P', '2P', '3P', '4P'], currents: [16, 20, 25, 32, 40, 63, 80, 100, 125], defPoles: '3P', defI: 40, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0.018 },
+  { catId: 'PEN-SPLIT', defBrand: 'SVORKY', group: 'IN_PEN', kind: 'PEN_SPLIT', title: 'BOD ROZDELENIA PEN → PE + N (Mostík + MET)', desc: 'Normová značka prechodu siete TN-C na TN-C-S / TN-S', polesOpts: ['PEN -> PE + N'], defPoles: 'PEN -> PE + N', defI: 0, tePerPole: 2, pvPerPoleBase: 0, pvFactor: 0 },
+  { catId: 'Ex9BI', defBrand: 'NOARK', group: 'IN_PEN', kind: 'MAIN_SW', makeIncoming: false, title: 'Vypínač / Odpínač na DIN (vývodový)', desc: '1P, 2P, 3P, 4P • 16A až 125A', polesOpts: ['1P', '2P', '3P', '4P'], currents: [16, 20, 25, 32, 40, 63, 80, 100, 125], defPoles: '3P', defI: 40, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0.018 },
 
-  // PRÚDOVÉ CHRÁNIČE
-  { catId: 'Ex9CL-N', group: 'RCD', kind: 'RCD', title: 'NOARK Ex9CL-N — Prúdový chránič 6 kA', desc: '2P (1F), 4P (3F) • AC, A, F, G, S • 16A–100A', polesOpts: ['2P', '4P'], currents: [16, 25, 40, 63, 80, 100], rcdTypes: ['AC', 'A', 'F', 'G (oneskorený)', 'S (selektívny)'], sensOpts: ['10mA', '30mA', '100mA', '300mA', '500mA'], icn: '6kA', defPoles: '4P', defI: 40, defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.55, pvFactor: 0.022 },
-  { catId: 'Ex9CL-H', group: 'RCD', kind: 'RCD', title: 'NOARK Ex9CL-H — Prúdový chránič 10 kA', desc: '2P (1F), 4P (3F) • AC, A, F, G, S • 25A–100A • 10kA', polesOpts: ['2P', '4P'], currents: [25, 40, 63, 80, 100], rcdTypes: ['AC', 'A', 'F', 'G (oneskorený)', 'S (selektívny)'], sensOpts: ['10mA', '30mA', '100mA', '300mA', '500mA'], icn: '10kA', defPoles: '4P', defI: 40, defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.60, pvFactor: 0.024 },
-  { catId: 'Ex9CL-B', group: 'RCD', kind: 'RCD', title: 'NOARK Ex9CL-B — Chránič Typ B (FVE / Wallbox)', desc: '2P, 4P • Typ B / B+ • 25A, 40A, 63A', polesOpts: ['2P', '4P'], currents: [25, 40, 63], rcdTypes: ['B', 'B+'], sensOpts: ['30mA', '100mA', '300mA'], icn: '10kA', defPoles: '4P', defI: 40, defRcd: 'B', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.85, pvFactor: 0.028 },
+  { catId: 'SPD-T1T2-TNC', defBrand: 'NOARK', group: 'SPD', kind: 'SPD', title: 'SPD T1+T2 pre TN-C (3+0 / 1+0)', desc: 'Pre vstupnú sieť TN-C pred rozdelením PEN (12.5kA / 25kA)', polesOpts: ['3P (3+0 TN-C)', '1P (1+0 1F TN-C)'], spdClass: 'T1+T2 TN-C', defPoles: '3P (3+0 TN-C)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.40, pvFactor: 0 },
+  { catId: 'SPD-T1T2-TNS', defBrand: 'NOARK', group: 'SPD', kind: 'SPD', title: 'SPD T1+T2 pre TN-S / TN-C-S (3+1 / 4+0)', desc: 'Pre 5-vodičovú TN-S / TN-C-S alebo 1F L+N+PE', polesOpts: ['4P (3+1 TN-S/TT)', '4P (4+0 TN-S)', '2P (1+1 1F TN-S)'], spdClass: 'T1+T2 TN-S', defPoles: '4P (3+1 TN-S/TT)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.40, pvFactor: 0 },
+  { catId: 'SPD-T2', defBrand: 'NOARK', group: 'SPD', kind: 'SPD', title: 'SPD T2 (podružný rozvádzač, 20/40kA)', desc: '4P (3+1 TN-S), 3P (TN-C), 2P (1F)', polesOpts: ['4P (3+1 TN-S)', '3P (3+0 TN-C)', '2P (1+1 1F)'], spdClass: 'T2 (20/40kA)', defPoles: '4P (3+1 TN-S)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.30, pvFactor: 0 },
+  { catId: 'SPD-PV-DC', defBrand: 'NOARK', group: 'SPD', kind: 'SPD', title: 'SPD FVE DC prepäťovka (1000V / 1500V)', desc: '3P (+ / - / PE) pre fotovoltiku', polesOpts: ['3P (DC 1000V)', '3P (DC 1500V)'], spdClass: 'T1+T2 PV DC', defPoles: '3P (DC 1000V)', defI: 0, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0 },
 
-  // ISTIČE
-  { catId: 'Ex9BN', group: 'MCB', kind: 'MCB', title: 'NOARK Ex9BN — Istič 6 kA (domový/bytový)', desc: '1P, 1P+N, 2P, 3P, 3P+N, 4P • B, C, D • 0.5A–63A', polesOpts: ['1P', '1P+N', '2P', '3P', '3P+N', '4P'], currents: [0.5, 1, 2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63], curves: ['B', 'C', 'D'], icn: '6kA', defPoles: '1P', defI: 16, defCurve: 'B', tePerPole: 1, pvPerPoleBase: 0.45, pvFactor: 0.032 },
-  { catId: 'Ex9BH', group: 'MCB', kind: 'MCB', title: 'NOARK Ex9BH — Istič 10 kA (priemyselný)', desc: '1P, 2P, 3P, 4P • B, C, D • 1A–63A • 10kA', polesOpts: ['1P', '2P', '3P', '4P'], currents: [1, 2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63], curves: ['B', 'C', 'D'], icn: '10kA', defPoles: '3P', defI: 25, defCurve: 'C', tePerPole: 1, pvPerPoleBase: 0.50, pvFactor: 0.034 },
-  { catId: 'Ex9BP-DC', group: 'MCB', kind: 'MCB', title: 'NOARK Ex9BP — DC istič (FVE / Batérie)', desc: '1P (250V DC), 2P (600V DC) • C • 6A–63A', polesOpts: ['1P', '2P'], currents: [6, 10, 16, 20, 25, 32, 40, 50, 63], curves: ['C'], icn: '10kA DC', defPoles: '2P', defI: 25, defCurve: 'C', tePerPole: 1, pvPerPoleBase: 0.55, pvFactor: 0.035 },
+  { catId: 'RCD-6kA', defBrand: 'NOARK', group: 'RCD', kind: 'RCD', title: 'Prúdový chránič 6 kA (2P / 4P)', desc: 'AC, A, F, G, S • 16A–100A • 10–500mA', polesOpts: ['2P', '4P'], currents: [16, 25, 40, 63, 80, 100], rcdTypes: ['AC', 'A', 'F', 'G (oneskorený)', 'S (selektívny)'], sensOpts: ['10mA', '30mA', '100mA', '300mA', '500mA'], icn: '6kA', defPoles: '4P', defI: 40, defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.55, pvFactor: 0.022 },
+  { catId: 'RCD-10kA', defBrand: 'NOARK', group: 'RCD', kind: 'RCD', title: 'Prúdový chránič 10 kA (priemyselný)', desc: '2P, 4P • AC, A, F, G, S • 25A–100A • 10kA', polesOpts: ['2P', '4P'], currents: [25, 40, 63, 80, 100], rcdTypes: ['AC', 'A', 'F', 'G (oneskorený)', 'S (selektívny)'], sensOpts: ['10mA', '30mA', '100mA', '300mA', '500mA'], icn: '10kA', defPoles: '4P', defI: 40, defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.60, pvFactor: 0.024 },
+  { catId: 'RCD-TypB', defBrand: 'NOARK', group: 'RCD', kind: 'RCD', title: 'Prúdový chránič Typ B (FVE / EV Wallbox)', desc: '2P, 4P • Typ B / B+ • 25A, 40A, 63A', polesOpts: ['2P', '4P'], currents: [25, 40, 63], rcdTypes: ['B', 'B+'], sensOpts: ['30mA', '100mA', '300mA'], icn: '10kA', defPoles: '4P', defI: 40, defRcd: 'B', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.85, pvFactor: 0.028 },
 
-  // CHRÁNIČOISTIČE
-  { catId: 'Ex9NLE', group: 'RCBO', kind: 'RCBO', title: 'NOARK Ex9NLE — Chráničoistič 6 kA (RCBO)', desc: '1P+N (2TE), 3P+N (4TE) • B, C • AC, A • 6A–40A', polesOpts: ['1P+N', '3P+N'], currents: [6, 10, 13, 16, 20, 25, 32, 40], curves: ['B', 'C'], rcdTypes: ['AC', 'A'], sensOpts: ['10mA', '30mA', '100mA', '300mA'], icn: '6kA', defPoles: '1P+N', defI: 16, defCurve: 'B', defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.80, pvFactor: 0.036 },
-  { catId: 'Ex9NLH', group: 'RCBO', kind: 'RCBO', title: 'NOARK Ex9NLH — Chráničoistič 10 kA (priemysel)', desc: '1P+N, 3P+N • B, C • A • 6A–40A • 10kA', polesOpts: ['1P+N', '3P+N'], currents: [6, 10, 13, 16, 20, 25, 32, 40], curves: ['B', 'C'], rcdTypes: ['AC', 'A'], sensOpts: ['30mA', '100mA', '300mA'], icn: '10kA', defPoles: '1P+N', defI: 16, defCurve: 'C', defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.85, pvFactor: 0.038 },
+  { catId: 'MCB-6kA', defBrand: 'NOARK', group: 'MCB', kind: 'MCB', title: 'Istič 6 kA (domový / bytový)', desc: '1P, 1P+N, 2P, 3P, 3P+N, 4P • B, C, D • 0.5A–63A', polesOpts: ['1P', '1P+N', '2P', '3P', '3P+N', '4P'], currents: [0.5, 1, 2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63], curves: ['B', 'C', 'D'], icn: '6kA', defPoles: '1P', defI: 16, defCurve: 'B', tePerPole: 1, pvPerPoleBase: 0.45, pvFactor: 0.032 },
+  { catId: 'MCB-10kA', defBrand: 'NOARK', group: 'MCB', kind: 'MCB', title: 'Istič 10 kA (priemyselný)', desc: '1P, 2P, 3P, 4P • B, C, D • 1A–63A • 10kA', polesOpts: ['1P', '2P', '3P', '4P'], currents: [1, 2, 4, 6, 10, 13, 16, 20, 25, 32, 40, 50, 63], curves: ['B', 'C', 'D'], icn: '10kA', defPoles: '3P', defI: 25, defCurve: 'C', tePerPole: 1, pvPerPoleBase: 0.50, pvFactor: 0.034 },
+  { catId: 'MCB-DC', defBrand: 'NOARK', group: 'MCB', kind: 'MCB', title: 'DC istič (FVE / Batérie 250–1000V DC)', desc: '1P, 2P • C • 6A–63A', polesOpts: ['1P', '2P'], currents: [6, 10, 16, 20, 25, 32, 40, 50, 63], curves: ['C'], icn: '10kA DC', defPoles: '2P', defI: 25, defCurve: 'C', tePerPole: 1, pvPerPoleBase: 0.55, pvFactor: 0.035 },
 
-  // STÝKAČE, RELÉ & SCHEMATICKÉ ZNAČKY OVLÁDANIA
-  { catId: 'Ex9CH', group: 'CTRL', kind: 'CONTACTOR', title: 'NOARK Ex9CH — Inštalačný stýkač (A1/A2)', desc: '20A, 25A, 40A, 63A • cievka 230V AC / 24V AC/DC', polesOpts: ['1P (1TE)', '2P (1-2TE)', '3P (2-3TE)', '4P (2-3TE)'], currents: [20, 25, 40, 63], coils: ['230V AC', '24V AC/DC'], defPoles: '2P (1-2TE)', defI: 25, defCoil: '230V AC', tePerPole: 1, pvPerPoleBase: 1.6, pvFactor: 0.025 },
-  { catId: 'Ex9C-Ind', group: 'CTRL', kind: 'CONTACTOR', title: 'NOARK Ex9C + Ex9R — Motorový stýkač 3F', desc: '9A až 65A + tepelné nadprúdové relé', polesOpts: ['3P'], currents: [9, 12, 18, 25, 32, 40, 50, 65], coils: ['230V AC + Ex9R', '24V DC + Ex9R'], defPoles: '3P', defI: 25, defCoil: '230V AC + Ex9R', tePerPole: 1.5, pvPerPoleBase: 2.8, pvFactor: 0.03 },
-  { catId: 'Ex9MR-TR', group: 'CTRL', kind: 'RELAY', title: 'NOARK Ex9MR / Ex9TR — Impulzné / časové relé', desc: '16A • 1TE • cievka A1/A2 230V AC alebo 24V DC', polesOpts: ['1P'], currents: [16], coils: ['Impulzné 230V', 'Impulzné 24V DC', 'Časové 12–240V'], defPoles: '1P', defI: 16, defCoil: 'Impulzné 230V', tePerPole: 1, pvPerPoleBase: 1.2, pvFactor: 0.01 },
-  { catId: 'CTRL-BTN', group: 'CTRL', kind: 'CTRL_SYM', title: 'Ovládacie tlačidlo / Prepínač I-0-II / STOP (Značka)', desc: 'Schematická značka NO tlačidla, NC STOP hríbika alebo Auto-0-Man', polesOpts: ['1P'], currents: [10], coils: ['Tlačidlo NO (Štart)', 'Tlačidlo NC (Total STOP)', 'Prepínač Auto-0-Man'], defPoles: '1P', defI: 10, defCoil: 'Prepínač Auto-0-Man', tePerPole: 1, pvPerPoleBase: 0.2, pvFactor: 0 },
-  { catId: 'Ex9PD-LED', group: 'CTRL', kind: 'SIGNAL_LED', title: 'NOARK Ex9PD — Modulárna signálka LED (X1/X2)', desc: 'Optická signalizácia fáz L1/L2/L3 alebo chodu (230V / 24V)', polesOpts: ['1P', '3P (L1-L2-L3)'], currents: [2], coils: ['Zelená 230V', 'Červená 230V', 'Biela 24V DC', 'Trojsignálka L1-L2-L3'], defPoles: '1P', defI: 2, defCoil: 'Zelená 230V', tePerPole: 1, pvPerPoleBase: 0.5, pvFactor: 0 },
+  { catId: 'RCBO-6kA', defBrand: 'NOARK', group: 'RCBO', kind: 'RCBO', title: 'Chráničoistič 6 kA (RCBO)', desc: '1P+N, 3P+N • B, C • AC, A • 6A–40A', polesOpts: ['1P+N', '3P+N'], currents: [6, 10, 13, 16, 20, 25, 32, 40], curves: ['B', 'C'], rcdTypes: ['AC', 'A'], sensOpts: ['10mA', '30mA', '100mA', '300mA'], icn: '6kA', defPoles: '1P+N', defI: 16, defCurve: 'B', defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.80, pvFactor: 0.036 },
+  { catId: 'RCBO-10kA', defBrand: 'NOARK', group: 'RCBO', kind: 'RCBO', title: 'Chráničoistič 10 kA (priemyselný RCBO)', desc: '1P+N, 3P+N • B, C • A • 6A–40A • 10kA', polesOpts: ['1P+N', '3P+N'], currents: [6, 10, 13, 16, 20, 25, 32, 40], curves: ['B', 'C'], rcdTypes: ['AC', 'A'], sensOpts: ['30mA', '100mA', '300mA'], icn: '10kA', defPoles: '1P+N', defI: 16, defCurve: 'C', defRcd: 'A', defSens: '30mA', tePerPole: 1, pvPerPoleBase: 0.85, pvFactor: 0.038 },
 
-  // MERANIE & 24V DC INTELIGENCIA
-  { catId: 'Ex9EM', group: 'SMART', kind: 'METER', title: 'NOARK Ex9EM — Podružný elektromer MID (kWh)', desc: '1F (40/80A) alebo 3F (63/100A) • S0 / Modbus', polesOpts: ['1P+N (1F MID)', '3P+N (3F MID)'], currents: [40, 63, 80, 100], coils: ['Impulzný S0', 'RS-485 Modbus MID'], defPoles: '3P+N (3F MID)', defI: 63, defCoil: 'RS-485 Modbus MID', tePerPole: 1, pvPerPoleBase: 1.5, pvFactor: 0.008 },
-  { catId: 'HDR-24V', group: 'SMART', kind: 'PSU_24V', title: 'Napájací zdroj 24V DC na DIN (Ampio / DALI)', desc: '230V AC -> 24V DC • 1.5A, 2.5A, 5A, 10A', polesOpts: ['1P'], currents: [1.5, 2.5, 5, 10], coils: ['24V DC stabilizovaný'], defPoles: '1P', defI: 5, defCoil: '24V DC stabilizovaný', tePerPole: 3, pvPerPoleBase: 5.5, pvFactor: 0.15 },
-  { catId: 'SMART-IO', group: 'SMART', kind: 'PSU_24V', title: 'Smart I/O modul 24V DC (Ampio / DALI / Relé)', desc: 'Riadiaci modul (vstupy 24V DC / výstupy 230V)', polesOpts: ['1P'], currents: [6, 10, 16], coils: ['CAN / Ampio 24V DC', 'DALI brána', 'Reléový modul'], defPoles: '1P', defI: 10, defCoil: 'CAN / Ampio 24V DC', tePerPole: 4, pvPerPoleBase: 3.4, pvFactor: 0.02 }
+  { catId: 'CONT-INST', defBrand: 'NOARK', group: 'CTRL', kind: 'CONTACTOR', title: 'Inštalačný stýkač (A1/A2)', desc: '20A, 25A, 40A, 63A • cievka 230V AC / 24V AC/DC', polesOpts: ['1P', '2P', '3P', '4P'], currents: [20, 25, 40, 63], coils: ['230V AC', '24V AC/DC'], defPoles: '2P', defI: 25, defCoil: '230V AC', tePerPole: 1, pvPerPoleBase: 1.6, pvFactor: 0.025 },
+  { catId: 'CONT-IND', defBrand: 'NOARK', group: 'CTRL', kind: 'CONTACTOR', title: 'Motorový priemyselný stýkač 3F + Tep. relé', desc: '9A až 65A + nadprúdová ochrana', polesOpts: ['3P'], currents: [9, 12, 18, 25, 32, 40, 50, 65], coils: ['230V AC + Tep.relé', '24V DC + Tep.relé'], defPoles: '3P', defI: 25, defCoil: '230V AC + Tep.relé', tePerPole: 1.5, pvPerPoleBase: 2.8, pvFactor: 0.03 },
+  { catId: 'RELAY-IMP', defBrand: 'NOARK', group: 'CTRL', kind: 'RELAY', title: 'Impulzné / Časové / Pomocné relé', desc: '16A • 1TE • cievka A1/A2 230V AC alebo 24V DC', polesOpts: ['1P', '2P'], currents: [6, 10, 16], coils: ['Impulzné 230V', 'Impulzné 24V DC', 'Časové 12–240V', 'Pomocné relé'], defPoles: '1P', defI: 16, defCoil: 'Impulzné 230V', tePerPole: 1, pvPerPoleBase: 1.2, pvFactor: 0.01 },
+  { catId: 'CTRL-BTN', defBrand: 'EATON', group: 'CTRL', kind: 'CTRL_SYM', title: 'Ovládacie tlačidlo / Prepínač I-0-II / Total STOP', desc: 'Schematická značka NO tlačidla, NC STOP alebo Auto-0-Man', polesOpts: ['1P'], currents: [10], coils: ['Tlačidlo NO (Štart)', 'Tlačidlo NC (Total STOP)', 'Prepínač Auto-0-Man'], defPoles: '1P', defI: 10, defCoil: 'Prepínač Auto-0-Man', tePerPole: 1, pvPerPoleBase: 0.2, pvFactor: 0 },
+  { catId: 'SIG-LED', defBrand: 'NOARK', group: 'CTRL', kind: 'SIGNAL_LED', title: 'Modulárna signálka LED (X1/X2)', desc: 'Optická signalizácia fáz L1/L2/L3 alebo stavu', polesOpts: ['1P', '3P (L1-L2-L3)'], currents: [2], coils: ['Zelená 230V', 'Červená 230V', 'Biela 24V DC', 'Trojsignálka L1-L2-L3'], defPoles: '1P', defI: 2, defCoil: 'Zelená 230V', tePerPole: 1, pvPerPoleBase: 0.5, pvFactor: 0 },
+
+  { catId: 'METER-MID', defBrand: 'NOARK', group: 'SMART', kind: 'METER', title: 'Podružný elektromer MID (kWh)', desc: '1F (40/80A) alebo 3F (63/100A) • S0 / RS-485 Modbus', polesOpts: ['1P+N (1F MID)', '3P+N (3F MID)'], currents: [40, 63, 80, 100], coils: ['Impulzný S0', 'RS-485 Modbus MID'], defPoles: '3P+N (3F MID)', defI: 63, defCoil: 'RS-485 Modbus MID', tePerPole: 1, pvPerPoleBase: 1.5, pvFactor: 0.008 },
+  { catId: 'PSU-24V', defBrand: 'MEAN WELL', group: 'SMART', kind: 'PSU_24V', title: 'Napájací zdroj 24V DC na DIN (HDR / MDR)', desc: '230V AC -> 24V DC • 1.5A, 2.5A, 5A, 10A', polesOpts: ['1P'], currents: [1.5, 2.5, 5, 10], coils: ['24V DC stabilizovaný'], defPoles: '1P', defI: 5, defCoil: '24V DC stabilizovaný', tePerPole: 3, pvPerPoleBase: 5.5, pvFactor: 0.15 },
+  { catId: 'SMART-IO', defBrand: 'AMPIO', group: 'SMART', kind: 'PSU_24V', title: 'Smart I/O modul 24V DC (Ampio / DALI / Relé)', desc: 'Riadiaci modul rozvádzača (24V DC / výstupy 230V)', polesOpts: ['1P'], currents: [6, 10, 16], coils: ['Ampio CAN 24V DC', 'DALI brána', 'Reléový modul'], defPoles: '1P', defI: 10, defCoil: 'Ampio CAN 24V DC', tePerPole: 6, pvPerPoleBase: 3.4, pvFactor: 0.02 }
 ];
+
+function getFullCatalog() {
+  return [...customCatalogItems, ...BASE_CATALOG];
+}
+
+function getAllEnclosurePresets() {
+  return [...customEnclosures, ...DEFAULT_ENCLOSURE_PRESETS];
+}
+
+/* Automatické generovanie reálneho typového označenia podľa zvoleného výrobcu (NOARK, EATON, HAGER, OEZ, SCHNEIDER...) */
+function autoModelByBrand(it) {
+  if (it.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+  const b = (it.brand || 'NOARK').toUpperCase();
+  const p = String(it.poles || '1P').split(' ')[0];
+  const cur = it.current || '';
+  const crv = it.curve || 'B';
+  const rcd = (it.rcdType || 'A').split(' ')[0];
+  const sens = it.sens || '30mA';
+  const cat = getFullCatalog().find(x => x.catId === it.catId);
+  const icn = cat?.icn || '6kA';
+
+  if (it.kind === 'PEN_SPLIT') return 'Mostík PEN → PE + N (MET)';
+
+  if (b === 'EATON') {
+    if (it.kind === 'MAIN_SW') return `EATON IS-${cur}/${p.replace('P','')}`;
+    if (it.kind === 'MCB') return `EATON ${icn.includes('10') ? 'PL7' : 'PL6'}-${crv}${cur}/${p.replace('P','')}`;
+    if (it.kind === 'RCD') return `EATON ${icn.includes('10') ? 'PF7' : 'PF6'}-${cur}/${p.replace('P','')}/${sens === '30mA' ? '003' : sens}-${rcd}`;
+    if (it.kind === 'RCBO') return `EATON ${icn.includes('10') ? 'PFL7' : 'PFL6'}-${cur}/${p}/${crv}/${sens === '30mA' ? '003' : sens}-${rcd}`;
+    if (it.kind === 'SPD') return `EATON SPBT12-280/${p.replace('P','')}`;
+    if (it.kind === 'CONTACTOR') return `EATON Z-SCH230/${cur}`;
+  }
+  if (b === 'HAGER') {
+    if (it.kind === 'MAIN_SW') return `HAGER SB${p.replace('P','')}${cur}`;
+    if (it.kind === 'MCB') return `HAGER M${crv}N${p.replace('P','')}${String(cur).padStart(2,'0')}`;
+    if (it.kind === 'RCD') return `HAGER CD${p.replace('P','')}${cur}J (${sens} ${rcd})`;
+    if (it.kind === 'RCBO') return `HAGER AD${p.replace('P','')}${cur} (${crv}${cur} ${sens})`;
+    if (it.kind === 'SPD') return `HAGER SPA401 (T1+T2)`;
+  }
+  if (b === 'OEZ') {
+    if (it.kind === 'MAIN_SW') return `OEZ Minia SBN-${cur}${p}`;
+    if (it.kind === 'MCB') return `OEZ ${icn.includes('10') ? 'LTN' : 'LTE'}-${cur}${crv}-${p.replace('P','')}`;
+    if (it.kind === 'RCD') return `OEZ OFI-${cur}-${p.replace('P','')}-${sens}-${rcd}`;
+    if (it.kind === 'RCBO') return `OEZ OLI-${cur}${crv}-1N-${sens}-${rcd}`;
+    if (it.kind === 'SPD') return `OEZ SVBC-12,5-${p}`;
+  }
+  if (b === 'SCHNEIDER') {
+    if (it.kind === 'MAIN_SW') return `SCHNEIDER Acti9 iSW ${cur}A ${p}`;
+    if (it.kind === 'MCB') return `SCHNEIDER iC60N ${crv}${cur}A ${p}`;
+    if (it.kind === 'RCD') return `SCHNEIDER iID ${cur}A ${p} ${sens} ${rcd}`;
+    if (it.kind === 'RCBO') return `SCHNEIDER iDPN Vigi ${crv}${cur}A ${sens}`;
+  }
+  if (b === 'NOARK') {
+    if (it.kind === 'MAIN_SW') return `NOARK Ex9BI ${cur}A/${p}`;
+    if (it.kind === 'MCB') return `NOARK ${icn.includes('10') ? 'Ex9BH' : 'Ex9BN'} ${crv}${cur}A/${p}`;
+    if (it.kind === 'RCD') return `NOARK ${rcd.startsWith('B') ? 'Ex9CL-B' : (icn.includes('10') ? 'Ex9CL-H' : 'Ex9CL-N')} ${cur}A/${p}/${sens} ${rcd}`;
+    if (it.kind === 'RCBO') return `NOARK ${icn.includes('10') ? 'Ex9NLH' : 'Ex9NLE'} ${crv}${cur}A/${sens} ${rcd}`;
+    if (it.kind === 'SPD') return `NOARK Ex9UE ${cat?.spdClass || ''} ${p}`;
+    if (it.kind === 'CONTACTOR') return `NOARK Ex9CH ${cur}A/${p}`;
+    if (it.kind === 'METER') return `NOARK Ex9EM ${cur}A ${p}`;
+  }
+
+  // Univerzálny formát pre ľubovoľnú inú značku
+  if (it.kind === 'SPD') return `${b} ${cat?.spdClass || 'SPD'} ${p}`;
+  if (it.kind === 'PSU_24V') return `${b} 24V DC / ${cur}A`;
+  if (it.kind === 'CTRL_SYM' || it.kind === 'SIGNAL_LED') return `${b} ${it.coil || ''}`.trim();
+  return `${b} ${crv ? crv : ''}${cur ? cur + 'A' : ''} ${p}`.trim();
+}
 
 function countPolesNum(polesStr) {
   const s = String(polesStr || '1P');
@@ -528,73 +703,59 @@ function countPolesNum(polesStr) {
 }
 
 function calcItemTe(it) {
-  const cat = NOARK_DB.find(x => x.catId === it.catId);
+  if (it.customTe && Number(it.customTe) > 0) return Number(it.customTe);
+  const cat = getFullCatalog().find(x => x.catId === it.catId);
   if (!cat) return 1;
   if (cat.kind === 'PEN_SPLIT') return 2;
-  if (cat.catId === 'HDR-24V') return Number(it.current) >= 5 ? 4 : 3;
+  if (cat.catId === 'PSU-24V') return Number(it.current) >= 5 ? 4 : 3;
   if (cat.catId === 'SMART-IO') return 6;
-  return Math.max(1, Math.round(countPolesNum(it.poles) * cat.tePerPole));
+  return Math.max(1, Math.round(countPolesNum(it.poles) * (cat.tePerPole || 1)));
 }
 
 function calcItemPvWatts(it) {
-  const cat = NOARK_DB.find(x => x.catId === it.catId);
+  if (it.customPv !== undefined && it.customPv !== '' && !isNaN(Number(it.customPv))) return Number(it.customPv);
+  const cat = getFullCatalog().find(x => x.catId === it.catId);
   if (!cat || cat.kind === 'PEN_SPLIT') return 0;
   const pNum = countPolesNum(it.poles);
-  return +(pNum * cat.pvPerPoleBase + pNum * cat.pvFactor * Number(it.current || 0)).toFixed(2);
-}
-
-function formatTypeLabel(it) {
-  const cat = NOARK_DB.find(x => x.catId === it.catId);
-  if (!cat) return it.typeLabel || '';
-  if (cat.kind === 'PEN_SPLIT') return 'Mostík PEN → PE + N';
-  if (cat.kind === 'SPD') return `${it.catId.replace('-TNC','').replace('-TNS','')} ${it.poles.split(' ')[0]}`;
-  if (cat.kind === 'RCD') return `${it.catId} ${it.current}A/${it.poles}/${it.sens} ${it.rcdType.split(' ')[0]}`;
-  if (cat.kind === 'RCBO') return `${it.catId} ${it.curve}${it.current}A/${it.sens} ${it.rcdType}`;
-  if (cat.kind === 'MCB') return `${it.catId} ${it.curve}${it.current}A/${it.poles} (${cat.icn})`;
-  if (cat.kind === 'MAIN_SW') return `Ex9BI ${it.current}A/${it.poles}`;
-  if (cat.kind === 'METER') return `${it.catId} ${it.current}A ${it.poles.split(' ')[0]}`;
-  if (cat.kind === 'PSU_24V') return `${it.catId} ${it.current}A (24V DC)`;
-  if (cat.kind === 'CTRL_SYM' || cat.kind === 'SIGNAL_LED') return `${it.coil || cat.catId}`;
-  return `${it.catId} ${it.current}A/${it.poles.split(' ')[0]}`;
+  return +(pNum * (cat.pvPerPoleBase || 0.4) + pNum * (cat.pvFactor || 0.02) * Number(it.current || 0)).toFixed(2);
 }
 
 function formatRatingShort(it) {
-  const cat = NOARK_DB.find(x => x.catId === it.catId);
-  if (!cat) return it.rating || '';
-  if (cat.kind === 'PEN_SPLIT') return 'Rozdelenie PEN';
-  if (cat.kind === 'SPD') return cat.spdClass;
-  if (cat.kind === 'RCD') return `${it.current}A / ${it.sens} (${it.rcdType.split(' ')[0]})`;
-  if (cat.kind === 'RCBO') return `${it.curve}${it.current}A / ${it.sens} ${it.rcdType}`;
-  if (cat.kind === 'MCB') return `${it.curve}${it.current}A (${cat.icn})`;
-  if (cat.kind === 'PSU_24V') return `24V DC / ${it.current}A`;
-  if (cat.kind === 'CTRL_SYM' || cat.kind === 'SIGNAL_LED') return it.coil || '';
-  return `${it.current}A / ${it.poles.split(' ')[0]}`;
+  const cat = getFullCatalog().find(x => x.catId === it.catId);
+  if (it.kind === 'PEN_SPLIT') return 'Rozdelenie PEN';
+  if (it.kind === 'SPD') return cat?.spdClass || 'SPD T1+T2';
+  if (it.kind === 'RCD') return `${it.current}A / ${it.sens} (${(it.rcdType||'A').split(' ')[0]})`;
+  if (it.kind === 'RCBO') return `${it.curve}${it.current}A / ${it.sens} ${it.rcdType}`;
+  if (it.kind === 'MCB') return `${it.curve}${it.current}A (${cat?.icn || '6kA'})`;
+  if (it.kind === 'PSU_24V') return `24V DC / ${it.current}A`;
+  if (it.kind === 'CTRL_SYM' || it.kind === 'SIGNAL_LED') return it.coil || '';
+  return `${it.current}A / ${String(it.poles || '1P').split(' ')[0]}`;
 }
 
 function buildOrderCode(it) {
-  if (it.kind === 'PEN_SPLIT') return 'SVORKOVNICA-PEN-PE-N';
-  const base = it.catId.replace('-IN','');
-  const cleanP = String(it.poles || '1P').split(' ')[0].replace('+', '');
-  const extra = it.curve ? `-${it.curve}` : (it.rcdType ? `-${it.rcdType.split(' ')[0]}` : '');
-  const sens = it.sens ? `-${it.sens}` : '';
-  return `NOARK-${base}-${cleanP}-${it.current || 'SPD'}${extra}${sens}`;
+  if (it.customCode && it.customCode.trim() !== '') return it.customCode.trim();
+  if (it.kind === 'PEN_SPLIT') return 'SVORKY-PEN-PE-N';
+  return autoModelByBrand(it).replace(/\s+/g, '-');
 }
 
 /* ============================================================================
-   3. VÝCHODISKOVÝ STAV PROJEKTU — PRVÝ LIST JE ČISTÝ (PRÁZDNY), SÚSTAVA PER-LIST
+   3. VÝCHODISKOVÝ STAV PROJEKTU
 ============================================================================ */
 function createBlankProject() {
   return {
     mode: '1P',
     activeTab: 'sheet_1',
     supply: {
-      phaseSystem: '3F_400', // '3F_400' alebo '1F_230'
-      earthing: 'TN-C',      // východisková vstupná sieť pre List 1
+      phaseSystem: '3F_400',
+      earthing: 'TN-C',
       inCurrentA: 40,
       incomingCable: 'CYKY-O 4x10 (PEN)',
       incomingFrom: 'PRÍVOD Z RE',
-      boardMount: 'PRISADENÝ (nástenný)',
-      boardSeries: 'NOARK PHS (IP65, plastový prisadený)',
+      boardBrand: 'EATON',
+      boardMount: 'ZAPUSTENÝ (podomietkový)',
+      boardSeries: 'KLV-36UPS-F',
+      boardIp: 'IP30',
+      boardMat: 'Plast / Plech dvere',
       boardModules: 36
     },
     meta: {
@@ -603,14 +764,14 @@ function createBlankProject() {
       boardName: 'ROZVÁDZAČ RH1',
       author: 'HelMcore s. r. o. (§ 23)',
       date: new Date().toLocaleDateString('sk-SK'),
-      techNotes: 'Rozvádzač je vyhotovený z komponentov NOARK v súlade so súborom noriem STN EN 61439-1, STN EN 61439-2, STN 33 2000-4-41 a STN 33 2000-5-54.'
+      techNotes: 'Rozvádzač je vyhotovený v súlade so súborom noriem STN EN 61439-1, STN EN 61439-2, STN 33 2000-4-41 a STN 33 2000-5-54.'
     },
     sheets: [
       {
         id: 'sheet_1',
         title: 'List 1 — Vstupná časť / Prívod',
-        earthing: 'TN-C', // každý list má vlastnú voľbu sústavy!
-        items: []         // PRVÝ LIST JE PRÁZDNY — skladáš si ho sám od nuly!
+        earthing: 'TN-C',
+        items: []
       }
     ],
     selectedId: null
@@ -618,6 +779,12 @@ function createBlankProject() {
 }
 
 let project = createBlankProject();
+
+function getFullBoardDescription() {
+  const s = project.supply;
+  const parts = [s.boardBrand, s.boardSeries, s.boardIp ? `(${s.boardIp})` : ''].filter(Boolean);
+  return parts.join(' ').trim() || 'Rozvádzačová skriňa';
+}
 
 function buildSheetSupplyHeader(sheet) {
   const s = project.supply;
@@ -634,17 +801,28 @@ function buildSheetSupplyHeader(sheet) {
 }
 
 /* ============================================================================
-   4. PRIHLÁSENIE A ŠTART
+   4. NAČÍTANIE ULOŽENÝCH DÁT A PRIHLÁSENIE
 ============================================================================ */
 window.addEventListener('DOMContentLoaded', async () => {
-  const saved = localStorage.getItem('hc_cad_v07');
+  try {
+    const ce = localStorage.getItem('hc_custom_enclosures');
+    if (ce) customEnclosures = JSON.parse(ce);
+    const ci = localStorage.getItem('hc_custom_items');
+    if (ci) customCatalogItems = JSON.parse(ci);
+  } catch (_) {}
+
+  const saved = localStorage.getItem('hc_cad_v08') || localStorage.getItem('hc_cad_v07');
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
       project = { ...project, ...parsed, supply: { ...project.supply, ...(parsed.supply || {}) } };
+      if (!project.supply.boardBrand) project.supply.boardBrand = 'EATON';
+      if (!project.supply.boardIp) project.supply.boardIp = 'IP30';
+      if (!project.supply.boardMat) project.supply.boardMat = 'Plast / Plech';
       project.sheets.forEach(sh => { if (!sh.earthing) sh.earthing = project.supply.earthing || 'TN-S'; });
     } catch (_) {}
   }
+
   if (db) {
     const { data } = await db.auth.getSession();
     if (data?.session?.user) showWorkspace(data.session.user.email, true);
@@ -745,10 +923,11 @@ function applyZoomToPages() {
   });
 }
 
-function saveLocal() { localStorage.setItem('hc_cad_v07', JSON.stringify(project)); }
+function saveLocal() { localStorage.setItem('hc_cad_v08', JSON.stringify(project)); }
 
 /* ============================================================================
-   5. PANEL SÚSTAVY (PER-LIST SÚSTAVA, NAPÄTIE 230V/400V, PRÍVODNÝ KÁBEL, SKRIŇA)
+   5. PANEL SKRINE A SÚSTAVY — OPRAVENÉ PLYNULÉ DOPISOVANIE BEZ STRATY KURZORA
+      + SKRINE EATON / HAGER / NOARK / HENSEL / RITTAL + ULOŽENIE VLASTNEJ SKRINE
 ============================================================================ */
 function changeActiveSheetEarthing(val) {
   if (project.activeTab === 'cover') {
@@ -768,20 +947,15 @@ function renderSupplyPanel() {
   const sh = getActiveSheet();
   const curEarth = sh ? (sh.earthing || s.earthing) : s.earthing;
 
-  const allItems = project.sheets.flatMap(x => x.items);
-  const usedTe = allItems.reduce((acc, it) => acc + calcItemTe(it), 0);
-  const maxTe = Number(s.boardModules) || 36;
-  const freePct = Math.round(((maxTe - usedTe) / maxTe) * 100);
-  const reserveColor = freePct >= 20 ? '#86efac' : (freePct >= 0 ? '#fde047' : '#fca5a5');
-
-  const cablePresetOpts = INCOMING_CABLES.map(c => `<option value="${escAttr(c)}" ${s.incomingCable === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
-  const mountTypes = ['ZAPUSTENÝ (podomietkový)', 'PRISADENÝ (nástenný)', 'PRIEMYSELNÝ (oceľoplech)', 'PRIEMYSELNÝ (stojatý)'];
+  const presets = getAllEnclosurePresets();
+  const presetOpts = presets.map((p, idx) => `<option value="${idx}">${esc(p.label)}</option>`).join('');
+  const cablePresetOpts = INCOMING_CABLES.map(c => `<option value="${escAttr(c)}">${esc(c)}</option>`).join('');
+  const mountTypes = ['ZAPUSTENÝ (podomietkový)', 'PRISADENÝ (nástenný)', 'PRIEMYSELNÝ (oceľoplech)', 'PRIEMYSELNÝ (stojatý)', 'VONKAJŠÍ PILIER / IP65'];
+  const ipOpts = ['IP20', 'IP30', 'IP40', 'IP41', 'IP44', 'IP54', 'IP55', 'IP65', 'IP66'];
+  const matOpts = ['Plast / Plech dvere', 'Plast (ABS / PC)', 'Oceľoplech', 'Polyester / Termoplast', 'Nerez'];
 
   box.innerHTML = `
     <div class="section-title"><span>1. Sústava na aktívnom liste &amp; Napätie</span></div>
-    <div style="font-size:10.5px;color:#cbd5e1;margin-bottom:6px;">
-      Každý list môže mať vlastnú sústavu (napr. <strong>List 1 = TN-C</strong> prívod do haly/domu, <strong>List 2 = TN-C-S</strong> s bodom rozdelenia PEN, <strong>List 3 = TN-S</strong> vývody).
-    </div>
     <div class="grid-2">
       <div class="form-group">
         <label>Napätie rozvádzača</label>
@@ -805,54 +979,153 @@ function renderSupplyPanel() {
     <div class="section-title" style="margin-top:6px;"><span>2. Hlavný prívodný kábel na vstupe</span></div>
     <div class="grid-2">
       <div class="form-group">
-        <label>Predpis kábla</label>
-        <select onchange="updSupply('incomingCable', this.value)">
-          <option value="${escAttr(s.incomingCable)}">-- Vybrať --</option>
+        <label>Rýchly výber kábla</label>
+        <select onchange="if(this.value!==''){ document.getElementById('inpIncomingCable').value=this.value; updSupplyLive('incomingCable', this.value); }">
+          <option value="">-- Vybrať zo zoznamu --</option>
           ${cablePresetOpts}
         </select>
       </div>
       <div class="form-group">
         <label>Menovitý prúd In [A]</label>
-        <input type="number" value="${s.inCurrentA}" oninput="updSupply('inCurrentA', Number(this.value))" />
+        <input type="number" value="${s.inCurrentA}" oninput="updSupplyLive('inCurrentA', Number(this.value))" />
       </div>
     </div>
     <div class="form-group">
-      <label>Vlastný popis prívodného kábla</label>
-      <input type="text" value="${escAttr(s.incomingCable)}" placeholder="napr. CYKY 3x6, CYKY 5x10, AYKY 4x25..." oninput="updSupply('incomingCable', this.value)" />
+      <label>Prívodný kábel (môžeš voľne dopisovať vlastný)</label>
+      <input type="text" id="inpIncomingCable" value="${escAttr(s.incomingCable)}" placeholder="napr. CYKY-J 5x10, AYKY 4x25..." oninput="updSupplyLive('incomingCable', this.value)" />
     </div>
     <div class="form-group">
       <label>Odkiaľ prichádza prívod</label>
-      <input type="text" value="${escAttr(s.incomingFrom || '')}" oninput="updSupply('incomingFrom', this.value)" />
+      <input type="text" value="${escAttr(s.incomingFrom || '')}" oninput="updSupplyLive('incomingFrom', this.value)" />
     </div>
 
-    <div class="section-title" style="margin-top:6px;"><span>3. Typ rozvádzača &amp; Počet modulov</span></div>
+    <div class="section-title" style="margin-top:8px;">
+      <span>3. Rozvádzač (Eaton, Hager, Noark, Vlastný...)</span>
+    </div>
     <div class="form-group">
-      <label>Vyhotovenie skrine</label>
-      <select onchange="changeBoardMount(this.value)">
+      <label>Rýchla šablóna skrine (alebo si nižšie napíš vlastnú)</label>
+      <select onchange="applyEnclosurePreset(this.value)">
+        <option value="">-- Vybrať hotovú skriňu (Eaton / Hager / Noark / Rittal...) --</option>
+        ${presetOpts}
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label>Spôsob montáže (neprepisuje tvoj názov skrine!)</label>
+      <select id="inpBoardMount" onchange="updSupplyLive('boardMount', this.value)">
         ${mountTypes.map(m => `<option value="${escAttr(m)}" ${s.boardMount === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
       </select>
     </div>
-    <div class="form-group">
-      <label>Typové označenie skrine / IP</label>
-      <input type="text" value="${escAttr(s.boardSeries)}" oninput="updSupply('boardSeries', this.value)" />
-    </div>
+
     <div class="grid-2">
       <div class="form-group">
-        <label>Rada modulov</label>
-        <select onchange="updSupply('boardModules', Number(this.value))">
-          ${MODULE_SIZES.map(m => `<option value="${m}" ${Number(s.boardModules) === m ? 'selected' : ''}>${m} modulov</option>`).join('')}
-        </select>
+        <label>Výrobca skrine (dopíš čokoľvek)</label>
+        <input type="text" id="inpBoardBrand" list="brandSuggestions" value="${escAttr(s.boardBrand || '')}" placeholder="napr. EATON, HAGER, OEZ..." oninput="updSupplyLive('boardBrand', this.value)" />
+        <datalist id="brandSuggestions">
+          <option value="EATON"></option><option value="HAGER"></option><option value="NOARK"></option>
+          <option value="SCHNEIDER"></option><option value="OEZ"></option><option value="HENSEL"></option>
+          <option value="RITTAL"></option><option value="SCHRACK"></option><option value="GEWISS"></option>
+          <option value="ELCON"></option><option value="SFOS"></option>
+        </datalist>
       </div>
       <div class="form-group">
-        <label>Vlastný počet mod.</label>
-        <input type="number" min="4" max="400" value="${s.boardModules}" oninput="updSupply('boardModules', Number(this.value))" />
+        <label>Krytie IP (alebo dopíš vlastné)</label>
+        <input type="text" id="inpBoardIp" list="ipSuggestions" value="${escAttr(s.boardIp || 'IP30')}" placeholder="IP30, IP40, IP65..." oninput="updSupplyLive('boardIp', this.value)" />
+        <datalist id="ipSuggestions">${ipOpts.map(ip => `<option value="${ip}"></option>`).join('')}</datalist>
       </div>
     </div>
 
-    <div class="reserve-bar" style="color:${reserveColor};">
-      Obsadené: ${usedTe} / ${maxTe} modulov • Rezerva: ${freePct} %
+    <div class="form-group">
+      <label>Presný typ / označenie skrine (voľné písanie bez obmedzenia)</label>
+      <input type="text" id="inpBoardSeries" value="${escAttr(s.boardSeries || '')}" placeholder="napr. KLV-36UPS-F, Volta VU36NE, BF-O-4/96..." oninput="updSupplyLive('boardSeries', this.value)" />
     </div>
+
+    <div class="grid-3">
+      <div class="form-group">
+        <label>Materiál skrine</label>
+        <select id="inpBoardMat" onchange="updSupplyLive('boardMat', this.value)">
+          ${matOpts.map(mt => `<option value="${escAttr(mt)}" ${s.boardMat === mt ? 'selected' : ''}>${esc(mt)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Rada modulov</label>
+        <select onchange="document.getElementById('inpBoardMod').value=this.value; updSupplyLive('boardModules', Number(this.value));">
+          ${MODULE_SIZES.map(m => `<option value="${m}" ${Number(s.boardModules) === m ? 'selected' : ''}>${m} mod.</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Vlastný počet</label>
+        <input type="number" id="inpBoardMod" min="2" max="600" value="${s.boardModules}" oninput="updSupplyLive('boardModules', Number(this.value))" />
+      </div>
+    </div>
+
+    <button class="btn btn-success" style="width:100%;justify-content:center;margin-top:2px;" onclick="saveCurrentEnclosureAsCustom()">
+      💾 Uložiť túto skriňu medzi moje šablóny
+    </button>
+
+    <div id="reserveBarBox" class="reserve-bar"></div>
   `;
+  updateReserveBarOnly();
+}
+
+function updateReserveBarOnly() {
+  const bar = document.getElementById('reserveBarBox');
+  if (!bar) return;
+  const allItems = project.sheets.flatMap(x => x.items);
+  const usedTe = allItems.reduce((acc, it) => acc + calcItemTe(it), 0);
+  const maxTe = Number(project.supply.boardModules) || 36;
+  const freePct = Math.round(((maxTe - usedTe) / maxTe) * 100);
+  const reserveColor = freePct >= 20 ? '#86efac' : (freePct >= 0 ? '#fde047' : '#fca5a5');
+  bar.style.color = reserveColor;
+  bar.innerHTML = `Obsadené: ${usedTe} / ${maxTe} modulov • Rezerva: ${freePct} % <div style="font-size:10px;color:#cbd5e1;font-weight:400;margin-top:2px;">Skriňa v pečiatke: <strong>${esc(getFullBoardDescription())}</strong></div>`;
+}
+
+/* KRITICKÁ OPRAVA: živý zápis bez prekresľovania pravého formulára (nestratíš kurzor pri písaní!) */
+function updSupplyLive(key, val) {
+  project.supply[key] = val;
+  project.sheets.forEach(sh => sh.items.forEach(it => {
+    if (it.isIncoming) {
+      it.cable = project.supply.incomingCable;
+      it.room = project.supply.incomingFrom;
+    }
+  }));
+  saveLocal();
+  updateReserveBarOnly();
+  renderSidebarList();
+  renderCanvas();
+  if (activeRightTab === 'bom') renderBomPanel();
+}
+
+function applyEnclosurePreset(idxStr) {
+  if (idxStr === '') return;
+  const preset = getAllEnclosurePresets()[Number(idxStr)];
+  if (!preset) return;
+  project.supply.boardBrand = preset.brand;
+  project.supply.boardSeries = preset.model;
+  project.supply.boardIp = preset.ip;
+  project.supply.boardMat = preset.mat;
+  project.supply.boardMount = preset.mount;
+  project.supply.boardModules = preset.mod;
+  saveLocal();
+  renderSupplyPanel();
+  renderCanvas();
+}
+
+function saveCurrentEnclosureAsCustom() {
+  const s = project.supply;
+  const lbl = `⭐ ${s.boardBrand} ${s.boardSeries} (${s.boardModules}M, ${s.boardIp}, ${s.boardMount.split(' ')[0]})`;
+  customEnclosures.unshift({
+    label: lbl,
+    brand: s.boardBrand,
+    model: s.boardSeries,
+    ip: s.boardIp,
+    mat: s.boardMat,
+    mount: s.boardMount,
+    mod: Number(s.boardModules) || 36
+  });
+  localStorage.setItem('hc_custom_enclosures', JSON.stringify(customEnclosures));
+  renderSupplyPanel();
+  alert('Skriňa "' + s.boardBrand + ' ' + s.boardSeries + '" bola uložená do tvojho zoznamu!');
 }
 
 function changePhaseSystem(val) {
@@ -865,7 +1138,7 @@ function changePhaseSystem(val) {
       it.phases = ['L1'];
       if (it.isIncoming && countPolesNum(it.poles) >= 3) {
         it.poles = sh.earthing === 'TN-C' ? '1P' : '2P';
-        it.typeLabel = formatTypeLabel(it);
+        it.typeLabel = autoModelByBrand(it);
         it.rating = formatRatingShort(it);
       }
     }));
@@ -877,7 +1150,7 @@ function changePhaseSystem(val) {
       if (it.isIncoming) {
         it.poles = sh.earthing === 'TN-C' ? '3P' : '4P';
         it.phases = ['L1','L2','L3'];
-        it.typeLabel = formatTypeLabel(it);
+        it.typeLabel = autoModelByBrand(it);
         it.rating = formatRatingShort(it);
       }
     }));
@@ -885,36 +1158,72 @@ function changePhaseSystem(val) {
   saveLocal(); renderAll();
 }
 
-function changeBoardMount(mountVal) {
-  project.supply.boardMount = mountVal;
-  const found = BOARD_MODELS.find(b => b.mount === mountVal);
-  if (found) project.supply.boardSeries = found.series;
-  saveLocal(); renderAll();
-}
-
-function updSupply(key, val) {
-  project.supply[key] = val;
-  project.sheets.forEach(sh => sh.items.forEach(it => {
-    if (it.isIncoming) {
-      it.cable = project.supply.incomingCable;
-      it.room = project.supply.incomingFrom;
-    }
-  }));
-  saveLocal(); renderAll();
-}
-
 /* ============================================================================
-   6. VKLADANIE PRVKOV A ÚPRAVA (VRÁTANE VEDENIA N AŽ HORE)
+   6. KATALÓG PRÍSTROJOV + PRIDÁVANIE VLASTNÝCH PRÍSTROJOV + VOĽNÁ ZNAČKA/TYP
 ============================================================================ */
+function openCustomModal() { document.getElementById('customItemModal').classList.add('open'); }
+function closeCustomModal() { document.getElementById('customItemModal').classList.remove('open'); }
+
+function saveNewCustomCatalogItem() {
+  const brand = document.getElementById('custBrand').value.trim() || 'VLASTNÉ';
+  const kind = document.getElementById('custKind').value;
+  const model = document.getElementById('custModel').value.trim();
+  const poles = document.getElementById('custPoles').value;
+  const cur = Number(document.getElementById('custCurrent').value) || 16;
+  const te = Number(document.getElementById('custTe').value) || 1;
+  const pv = Number(document.getElementById('custPv').value) || 1.5;
+  const code = document.getElementById('custOrderCode').value.trim();
+
+  if (!model) {
+    alert('Zadaj typové označenie prístroja (napr. PL7-B16/1).');
+    return;
+  }
+
+  const newCatId = 'CUST_' + Date.now();
+  const newCat = {
+    catId: newCatId,
+    isCustom: true,
+    defBrand: brand,
+    customModelFixed: model,
+    customCodeFixed: code,
+    customTeFixed: te,
+    customPvFixed: pv,
+    group: 'CUSTOM',
+    kind,
+    title: `⭐ ${brand} ${model}`,
+    desc: `${poles} • ${cur}A • ${te} TE • ${pv} W ${code ? '• Kód: ' + code : ''}`,
+    polesOpts: ['1P', '1P+N', '2P', '3P', '3P+N', '4P'],
+    currents: [cur, 6, 10, 16, 20, 25, 32, 40, 63],
+    defPoles: poles,
+    defI: cur,
+    tePerPole: 1,
+    pvPerPoleBase: pv,
+    pvFactor: 0
+  };
+
+  customCatalogItems.unshift(newCat);
+  localStorage.setItem('hc_custom_items', JSON.stringify(customCatalogItems));
+  closeCustomModal();
+  renderNoarkCatalog();
+  insertNoarkItem(newCatId);
+}
+
+function deleteCustomCatalogItem(catId) {
+  if (!confirm('Odstrániť tento vlastný prvok z uloženého katalógu?')) return;
+  customCatalogItems = customCatalogItems.filter(x => x.catId !== catId);
+  localStorage.setItem('hc_custom_items', JSON.stringify(customCatalogItems));
+  renderNoarkCatalog();
+}
+
 function renderNoarkCatalog() {
   const filter = document.getElementById('catFilter').value;
   const q = document.getElementById('catSearch').value.trim().toLowerCase();
   const box = document.getElementById('noarkCatalogBox');
 
-  const filtered = NOARK_DB.filter(item => {
+  const filtered = getFullCatalog().filter(item => {
     if (filter !== 'ALL' && item.group !== filter) return false;
     if (!q) return true;
-    const hay = `${item.catId} ${item.title} ${item.desc} ${(item.currents||[]).join(' ')} ${(item.rcdTypes||[]).join(' ')}`.toLowerCase();
+    const hay = `${item.catId} ${item.defBrand || ''} ${item.title} ${item.desc}`.toLowerCase();
     return hay.includes(q);
   });
 
@@ -924,7 +1233,10 @@ function renderNoarkCatalog() {
         <div class="cat-name">${esc(item.title)}</div>
         <div class="cat-meta">${esc(item.desc)}</div>
       </div>
-      <button class="btn btn-primary" style="padding:5px 9px;font-size:11px;" onclick="insertNoarkItem('${item.catId}')">+ Vložiť</button>
+      <div style="display:flex;gap:4px;">
+        ${item.isCustom ? `<button class="btn btn-danger" style="padding:4px 6px;font-size:10px;" onclick="deleteCustomCatalogItem('${item.catId}')">✕</button>` : ''}
+        <button class="btn btn-primary" style="padding:5px 9px;font-size:11px;" onclick="insertNoarkItem('${item.catId}')">+ Vložiť</button>
+      </div>
     </div>
   `).join('');
 }
@@ -936,7 +1248,7 @@ function insertNoarkItem(catId) {
     alert('Na jeden list A3 sa zmestí max. 10 stĺpcov (1–10). Klikni hore na "+ Ďalší list".');
     return;
   }
-  const cat = NOARK_DB.find(x => x.catId === catId) || NOARK_DB[0];
+  const cat = getFullCatalog().find(x => x.catId === catId) || BASE_CATALOG[0];
   const totalCount = project.sheets.reduce((acc, s) => acc + s.items.length, 0) + 1;
   const pfxMap = { MAIN_SW: 'QM', PEN_SPLIT: 'PEN', SPD: 'FV', RCD: 'QF', MCB: 'FA', RCBO: 'FA', CONTACTOR: 'KM', RELAY: 'KA', CTRL_SYM: 'SA', SIGNAL_LED: 'HL', METER: 'MM', PSU_24V: 'UZ' };
 
@@ -951,14 +1263,23 @@ function insertNoarkItem(catId) {
   }
   const pNum = countPolesNum(initPoles);
 
-  // Ak je to prvý vložený hlavný vypínač Ex9BI-IN, automaticky je nastavený ako Vstupný prívod (tvorí L-koleno prípojníc!)
   const makeIn = Boolean(cat.makeIncoming);
   if (makeIn) sh.items.forEach(x => { x.isIncoming = false; });
+
+  // Ak je skriňa napr. EATON, predvolí pre nový prvok rovnakú značku (pokiaľ nie je špeciálna)
+  const preferredBrand = (cat.defBrand === 'NOARK' && ['EATON','HAGER','OEZ','SCHNEIDER'].includes((project.supply.boardBrand||'').toUpperCase()))
+    ? project.supply.boardBrand.toUpperCase()
+    : (cat.defBrand || 'NOARK');
 
   const newItem = {
     id: 'c_' + Date.now(),
     isIncoming: makeIn,
     catId: cat.catId,
+    brand: preferredBrand,
+    customModel: cat.customModelFixed ? `${cat.defBrand} ${cat.customModelFixed}` : '',
+    customCode: cat.customCodeFixed || '',
+    customTe: cat.customTeFixed || '',
+    customPv: cat.customPvFixed !== undefined ? cat.customPvFixed : '',
     kind: cat.kind,
     tag: cat.kind === 'PEN_SPLIT' ? 'PEN' : `${pfxMap[cat.kind] || 'FA'}${makeIn ? '1' : totalCount}`,
     poles: initPoles,
@@ -972,7 +1293,7 @@ function insertNoarkItem(catId) {
     nThroughPole: initPoles.includes('N') || initPoles.startsWith('2P') || initPoles.startsWith('4P'),
     hasPE: cat.kind !== 'RCD',
     term: makeIn ? 'X00' : (cat.kind === 'SPD' || cat.kind === 'PEN_SPLIT' ? 'MET' : (cat.kind === 'RCD' ? '-' : `X${String(totalCount).padStart(2,'0')}`)),
-    circuit: makeIn ? 'HLAVNÝ PRÍVOD' : (cat.kind === 'PEN_SPLIT' ? 'BOD ROZDELENIA PEN' : (cat.title.replace('NOARK ', '').split('—')[1]?.trim().toUpperCase() || 'VÝVODOVÝ OKRUH')),
+    circuit: makeIn ? 'HLAVNÝ PRÍVOD' : (cat.kind === 'PEN_SPLIT' ? 'BOD ROZDELENIA PEN' : cat.title.replace('⭐ ','').split('(')[0].trim().toUpperCase()),
     cable: makeIn ? project.supply.incomingCable : (cat.kind === 'SPD' || cat.kind === 'PEN_SPLIT' ? 'CYA 16 žz' : ((!is1FBoard && pNum >= 3) ? 'CYKY-J 5x2,5' : 'CYKY-J 3x2,5')),
     mark: makeIn ? 'W0' : (cat.kind === 'PEN_SPLIT' ? 'MET' : `W${totalCount}`),
     room: makeIn ? project.supply.incomingFrom : (cat.kind === 'PEN_SPLIT' ? 'ROZVÁDZAČ / MET' : 'MIESTNOSŤ'),
@@ -980,10 +1301,9 @@ function insertNoarkItem(catId) {
     ctrlExtTerm: '',
     ctrlNote: ''
   };
-  newItem.typeLabel = formatTypeLabel(newItem);
+  newItem.typeLabel = autoModelByBrand(newItem);
   newItem.rating = formatRatingShort(newItem);
 
-  // Ak je to vstupný prívod, vlož ho automaticky na pozíciu 1 (ľavý okraj schémy), aby z neho vychádzali prípojnice doprava!
   if (makeIn) sh.items.unshift(newItem);
   else sh.items.push(newItem);
 
@@ -1008,19 +1328,19 @@ function renderInspector() {
   const box = document.getElementById('rightTabEdit');
   const found = findSelectedItem();
   if (!found || project.activeTab === 'cover') {
-    box.innerHTML = `<div class="section-title"><span>Prvok, vodič N &amp; Väzby</span></div><div style="font-size:11.5px;color:#94a3b8;">Vlož prvok vľavo alebo klikni na stĺpec vo výkrese A3.</div>`;
+    box.innerHTML = `<div class="section-title"><span>Prvok, Výrobca &amp; Väzby</span></div><div style="font-size:11.5px;color:#94a3b8;">Vlož prvok vľavo alebo klikni na stĺpec vo výkrese A3.</div>`;
     return;
   }
   const it = found.item;
   const sh = found.sheet;
-  const cat = NOARK_DB.find(x => x.catId === it.catId) || NOARK_DB[0];
-  const catOptions = NOARK_DB.map(c => `<option value="${c.catId}" ${c.catId === it.catId ? 'selected' : ''}>${esc(c.title)}</option>`).join('');
+  const cat = getFullCatalog().find(x => x.catId === it.catId) || BASE_CATALOG[0];
+  const catOptions = getFullCatalog().map(c => `<option value="${c.catId}" ${c.catId === it.catId ? 'selected' : ''}>${esc(c.title)}</option>`).join('');
 
   const polesSelect = cat.polesOpts ? `<div class="form-group"><label>Počet pólov</label><select onchange="changeItemPoles(this.value)">${cat.polesOpts.map(p => `<option value="${escAttr(p)}" ${it.poles === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>` : '';
-  const currentSelect = cat.currents ? `<div class="form-group"><label>Menovitý prúd In [A]</label><select onchange="updNoarkParam('current', Number(this.value))">${cat.currents.map(a => `<option value="${a}" ${Number(it.current) === Number(a) ? 'selected' : ''}>${a} A</option>`).join('')}</select></div>` : '';
+  const currentSelect = cat.currents ? `<div class="form-group"><label>Menovitý prúd In [A]</label><input type="number" step="0.5" list="curList" value="${it.current}" oninput="updItemLiveParam('current', Number(this.value))" /><datalist id="curList">${cat.currents.map(a => `<option value="${a}"></option>`).join('')}</datalist></div>` : '';
   const curveSelect = cat.curves ? `<div class="form-group"><label>Charakteristika (${cat.icn || ''})</label><select onchange="updNoarkParam('curve', this.value)">${cat.curves.map(c => `<option value="${c}" ${it.curve === c ? 'selected' : ''}>Char. ${c}</option>`).join('')}</select></div>` : '';
   const rcdSelect = cat.rcdTypes ? `<div class="grid-2"><div class="form-group"><label>Typ chrániča</label><select onchange="updNoarkParam('rcdType', this.value)">${cat.rcdTypes.map(r => `<option value="${escAttr(r)}" ${it.rcdType === r ? 'selected' : ''}>Typ ${esc(r)}</option>`).join('')}</select></div><div class="form-group"><label>Citlivosť IΔn</label><select onchange="updNoarkParam('sens', this.value)">${(cat.sensOpts || ['30mA']).map(s => `<option value="${s}" ${it.sens === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div></div>` : '';
-  const coilSelect = cat.coils ? `<div class="form-group"><label>Cievka / Funkcia značky</label><select onchange="updNoarkParam('coil', this.value)">${cat.coils.map(cl => `<option value="${escAttr(cl)}" ${it.coil === cl ? 'selected' : ''}>${esc(cl)}</option>`).join('')}</select></div>` : '';
+  const coilSelect = cat.coils ? `<div class="form-group"><label>Cievka / Funkcia značky</label><input type="text" list="coilList" value="${escAttr(it.coil || '')}" oninput="updItemLiveParam('coil', this.value)" /><datalist id="coilList">${cat.coils.map(cl => `<option value="${escAttr(cl)}"></option>`).join('')}</datalist></div>` : '';
 
   const availPhases = project.supply.phaseSystem === '1F_230' ? ['L1'] : ['L1','L2','L3'];
   const phCheck = availPhases.map(p => `
@@ -1036,7 +1356,7 @@ function renderInspector() {
 
   box.innerHTML = `
     <div class="section-title">
-      <span>${esc(it.tag)} (${calcItemTe(it)} TE • ${calcItemPvWatts(it)} W)</span>
+      <span id="inspHeadInfo">${esc(it.tag)} (${calcItemTe(it)} TE • ${calcItemPvWatts(it)} W)</span>
       <button class="btn btn-danger" style="padding:2px 7px;font-size:10px;" onclick="deleteItem('${it.id}')">Zmazať</button>
     </div>
 
@@ -1045,7 +1365,32 @@ function renderInspector() {
       <strong>Vstupný prívod (za vypínačom tvorí prípojnice L/N doprava)</strong>
     </label>
 
-    <div class="form-group"><label>Prístroj / Značka</label><select onchange="switchItemCatalog('${it.id}', this.value)">${catOptions}</select></div>
+    <div class="form-group"><label>Kategória / Značka v schéme</label><select onchange="switchItemCatalog('${it.id}', this.value)">${catOptions}</select></div>
+
+    <!-- VÝROBCA A VLASTNÝ TYP PRÍSTROJA (EATON, HAGER, NOARK, OEZ, VLASTNÉ DOPÍSANIE) -->
+    <div class="custom-brand-box">
+      <div style="font-size:11px;font-weight:700;color:#7dd3fc;margin-bottom:5px;">🏷️ VÝROBCA &amp; PRESNÝ TYP PRÍSTROJA</div>
+      <div class="grid-2">
+        <div class="form-group">
+          <label>Výrobca (vyber alebo dopíš)</label>
+          <input type="text" list="devBrandList" value="${escAttr(it.brand || 'NOARK')}" oninput="updItemBrandLive(this.value)" />
+          <datalist id="devBrandList">${DEVICE_BRANDS.map(b => `<option value="${b}"></option>`).join('')}</datalist>
+        </div>
+        <div class="form-group">
+          <label>Katalógový kód (voliteľné)</label>
+          <input type="text" placeholder="napr. 262672" value="${escAttr(it.customCode || '')}" oninput="updItemLive('customCode', this.value)" />
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Vlastný popis typu do schémy a BOM (ak necháš prázdne, generuje sa automaticky)</label>
+        <input type="text" placeholder="napr. EATON PL7-B16/1 alebo HAGER MBN116..." value="${escAttr(it.customModel || '')}" oninput="updItemCustomModelLive(this.value)" />
+      </div>
+      <div class="grid-2">
+        <div class="form-group"><label>Vlastné moduly [TE]</label><input type="number" step="0.5" placeholder="auto (${calcItemTe(it)})" value="${escAttr(it.customTe || '')}" oninput="updItemLive('customTe', this.value)" /></div>
+        <div class="form-group"><label>Vlastná strata Pv [W]</label><input type="number" step="0.1" placeholder="auto (${calcItemPvWatts(it)})" value="${escAttr(it.customPv !== undefined ? it.customPv : '')}" oninput="updItemLive('customPv', this.value)" /></div>
+      </div>
+    </div>
+
     <div class="grid-2">${polesSelect}${currentSelect}</div>
     ${curveSelect}${rcdSelect}${coilSelect}
 
@@ -1054,7 +1399,7 @@ function renderInspector() {
       <div style="padding:4px 0;">
         ${phCheck}
         <label style="display:inline-flex;align-items:center;gap:4px;margin-right:10px;font-size:12px;color:#60a5fa;font-weight:700;">
-          <input type="checkbox" ${it.hasN ? 'checked' : ''} onchange="updItem('hasN', this.checked)" /> N (až hore na N)
+          <input type="checkbox" ${it.hasN ? 'checked' : ''} onchange="updItem('hasN', this.checked)" /> N (až hore)
         </label>
         <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#4ade80;font-weight:700;">
           <input type="checkbox" ${it.hasPE ? 'checked' : ''} onchange="updItem('hasPE', this.checked)" /> PE / PEN
@@ -1062,7 +1407,7 @@ function renderInspector() {
       </div>
       <label style="display:flex;align-items:center;gap:5px;font-size:11px;color:#cbd5e1;margin-top:3px;">
         <input type="checkbox" ${it.nThroughPole ? 'checked' : ''} onchange="updItem('nThroughPole', this.checked)" />
-        N prechádza cez spínaný pól prístroja (2P / 4P / 1P+N)
+        N prechádza spínaným pólom (2P / 4P / 1P+N)
       </label>
     </div>
 
@@ -1076,22 +1421,65 @@ function renderInspector() {
         </select>
       </div>
       <div class="grid-2">
-        <div class="form-group"><label>Svorkovnica (XT)</label><input type="text" placeholder="XT1, HDO, A1" value="${escAttr(it.ctrlExtTerm || '')}" oninput="updItem('ctrlExtTerm', this.value)" /></div>
-        <div class="form-group"><label>Popis väzby</label><input type="text" placeholder="Termostat -> KM1" value="${escAttr(it.ctrlNote || '')}" oninput="updItem('ctrlNote', this.value)" /></div>
+        <div class="form-group"><label>Svorkovnica (XT)</label><input type="text" placeholder="XT1, HDO, A1" value="${escAttr(it.ctrlExtTerm || '')}" oninput="updItemLive('ctrlExtTerm', this.value)" /></div>
+        <div class="form-group"><label>Popis väzby</label><input type="text" placeholder="Termostat -> KM1" value="${escAttr(it.ctrlNote || '')}" oninput="updItemLive('ctrlNote', this.value)" /></div>
       </div>
     </div>
 
     <div class="grid-2">
-      <div class="form-group"><label>Označenie (QM1, FA1...)</label><input type="text" value="${escAttr(it.tag)}" oninput="updItem('tag', this.value)" /></div>
-      <div class="form-group"><label>Svorka dole</label><input type="text" value="${escAttr(it.term)}" oninput="updItem('term', this.value)" /></div>
+      <div class="form-group"><label>Označenie (QM1, FA1...)</label><input type="text" value="${escAttr(it.tag)}" oninput="updItemLive('tag', this.value)" /></div>
+      <div class="form-group"><label>Svorka dole</label><input type="text" value="${escAttr(it.term)}" oninput="updItemLive('term', this.value)" /></div>
     </div>
-    <div class="form-group"><label>Názov okruhu</label><input type="text" value="${escAttr(it.circuit)}" oninput="updItem('circuit', this.value)" /></div>
+    <div class="form-group"><label>Názov okruhu</label><input type="text" value="${escAttr(it.circuit)}" oninput="updItemLive('circuit', this.value)" /></div>
     <div class="grid-2">
-      <div class="form-group"><label>Kábel / Vodič</label><input type="text" value="${escAttr(it.cable)}" oninput="updItem('cable', this.value)" /></div>
-      <div class="form-group"><label>Označenie kábla</label><input type="text" value="${escAttr(it.mark)}" oninput="updItem('mark', this.value)" /></div>
+      <div class="form-group"><label>Kábel / Vodič</label><input type="text" value="${escAttr(it.cable)}" oninput="updItemLive('cable', this.value)" /></div>
+      <div class="form-group"><label>Označenie kábla</label><input type="text" value="${escAttr(it.mark)}" oninput="updItemLive('mark', this.value)" /></div>
     </div>
-    <div class="form-group"><label>Odkiaľ / Kam</label><input type="text" value="${escAttr(it.room)}" oninput="updItem('room', this.value)" /></div>
+    <div class="form-group"><label>Odkiaľ / Kam</label><input type="text" value="${escAttr(it.room)}" oninput="updItemLive('room', this.value)" /></div>
   `;
+}
+
+function updItemBrandLive(val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item.brand = val;
+  found.item.typeLabel = autoModelByBrand(found.item);
+  saveLocal();
+  renderSidebarList();
+  renderCanvas();
+}
+
+function updItemCustomModelLive(val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item.customModel = val;
+  found.item.typeLabel = autoModelByBrand(found.item);
+  saveLocal();
+  renderSidebarList();
+  renderCanvas();
+}
+
+function updItemLiveParam(key, val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item[key] = val;
+  found.item.typeLabel = autoModelByBrand(found.item);
+  found.item.rating = formatRatingShort(found.item);
+  saveLocal();
+  renderSidebarList();
+  renderCanvas();
+}
+
+function updItemLive(key, val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item[key] = val;
+  if (found.item.isIncoming && key === 'cable') project.supply.incomingCable = val;
+  const h = document.getElementById('inspHeadInfo');
+  if (h) h.textContent = `${found.item.tag} (${calcItemTe(found.item)} TE • ${calcItemPvWatts(found.item)} W)`;
+  saveLocal();
+  renderSidebarList();
+  renderCanvas();
 }
 
 function toggleIncomingFlag(checked) {
@@ -1102,7 +1490,6 @@ function toggleIncomingFlag(checked) {
     found.item.isIncoming = true;
     found.item.cable = project.supply.incomingCable;
     found.item.room = project.supply.incomingFrom;
-    // Presuň vstupný prívod do stĺpca 1, aby z neho vychádzali prípojnice doprava
     found.sheet.items = [found.item, ...found.sheet.items.filter(x => x.id !== found.item.id)];
   } else {
     found.item.isIncoming = false;
@@ -1113,14 +1500,15 @@ function toggleIncomingFlag(checked) {
 function switchItemCatalog(itemId, newCatId) {
   const found = findSelectedItem();
   if (!found || found.item.id !== itemId) return;
-  const cat = NOARK_DB.find(x => x.catId === newCatId) || NOARK_DB[0];
+  const cat = getFullCatalog().find(x => x.catId === newCatId) || BASE_CATALOG[0];
   const it = found.item;
   it.catId = cat.catId; it.kind = cat.kind; it.poles = cat.defPoles;
   it.current = cat.defI ?? 16; it.curve = cat.defCurve || '';
   it.rcdType = cat.defRcd || ''; it.sens = cat.defSens || ''; it.coil = cat.defCoil || '';
+  if (cat.customModelFixed) it.customModel = `${cat.defBrand} ${cat.customModelFixed}`;
   it.nThroughPole = it.poles.includes('N') || it.poles.startsWith('2P') || it.poles.startsWith('4P');
   it.phases = (project.supply.phaseSystem === '3F_400' && countPolesNum(it.poles) >= 3) ? ['L1','L2','L3'] : ['L1'];
-  it.typeLabel = formatTypeLabel(it); it.rating = formatRatingShort(it);
+  it.typeLabel = autoModelByBrand(it); it.rating = formatRatingShort(it);
   saveLocal(); renderAll();
 }
 
@@ -1131,7 +1519,7 @@ function changeItemPoles(newPoles) {
   it.poles = newPoles;
   it.nThroughPole = newPoles.includes('N') || newPoles.startsWith('2P') || newPoles.startsWith('4P');
   it.phases = (project.supply.phaseSystem === '3F_400' && countPolesNum(newPoles) >= 3) ? ['L1','L2','L3'] : [it.phases[0] || 'L1'];
-  it.typeLabel = formatTypeLabel(it); it.rating = formatRatingShort(it);
+  it.typeLabel = autoModelByBrand(it); it.rating = formatRatingShort(it);
   saveLocal(); renderAll();
 }
 
@@ -1140,7 +1528,7 @@ function updNoarkParam(key, val) {
   if (!found) return;
   const it = found.item;
   it[key] = val;
-  it.typeLabel = formatTypeLabel(it); it.rating = formatRatingShort(it);
+  it.typeLabel = autoModelByBrand(it); it.rating = formatRatingShort(it);
   saveLocal(); renderAll();
 }
 
@@ -1153,15 +1541,17 @@ function renderBomPanel() {
   allItems.forEach(it => {
     const te = calcItemTe(it), pv = calcItemPvWatts(it);
     totalTe += te; totalPv += pv;
+    const lbl = autoModelByBrand(it);
     const code = buildOrderCode(it);
-    if (!grouped.has(code)) grouped.set(code, { code, label: it.typeLabel, qty: 0, teEach: te, tags: [] });
-    const g = grouped.get(code);
+    const key = `${lbl}|${code}`;
+    if (!grouped.has(key)) grouped.set(key, { code, label: lbl, qty: 0, teEach: te, tags: [] });
+    const g = grouped.get(key);
     g.qty += 1; g.tags.push(it.tag);
   });
 
   const rows = Array.from(grouped.values()).map(g => `
     <tr>
-      <td><strong>${esc(g.label)}</strong><div style="font-size:9.5px;color:#94a3b8;">${esc(g.code)} • [${esc(g.tags.join(', '))}]</div></td>
+      <td><strong>${esc(g.label)}</strong><div style="font-size:9.5px;color:#94a3b8;">Kód: ${esc(g.code)} • [${esc(g.tags.join(', '))}]</div></td>
       <td style="text-align:center;">${g.qty * g.teEach}</td>
       <td style="text-align:center;font-weight:700;">${g.qty} ks</td>
     </tr>
@@ -1169,7 +1559,7 @@ function renderBomPanel() {
 
   box.innerHTML = `
     <div class="section-title">
-      <span>Súhrnný kusovník NOARK</span>
+      <span>Kusovník materiálu (BOM)</span>
       <button class="btn btn-success" style="padding:3px 8px;font-size:10.5px;" onclick="exportBomCsv()">⬇ CSV</button>
     </div>
     <div style="font-size:11.5px;margin-bottom:8px;color:#cbd5e1;display:flex;justify-content:space-between;">
@@ -1177,9 +1567,13 @@ function renderBomPanel() {
       <span>Straty: <strong style="color:#fbbf24;">${totalPv.toFixed(1)} W</strong></span>
     </div>
     <table class="bom-tbl">
-      <thead><tr><th>Položka / Prístroj</th><th>TE</th><th>Ks</th></tr></thead>
+      <thead><tr><th>Rozvádzač &amp; Prístroje</th><th>TE</th><th>Ks</th></tr></thead>
       <tbody>
-        <tr><td><strong>${esc(project.supply.boardSeries)} (${project.supply.boardModules}M)</strong></td><td style="text-align:center;">${project.supply.boardModules}</td><td style="text-align:center;font-weight:700;">1 ks</td></tr>
+        <tr>
+          <td><strong>${esc(getFullBoardDescription())} (${project.supply.boardModules}M)</strong><div style="font-size:9.5px;color:#94a3b8;">${esc(project.supply.boardMount)} • ${esc(project.supply.boardMat || '')}</div></td>
+          <td style="text-align:center;">${project.supply.boardModules}</td>
+          <td style="text-align:center;font-weight:700;">1 ks</td>
+        </tr>
         ${rows}
       </tbody>
     </table>
@@ -1189,10 +1583,10 @@ function renderBomPanel() {
 function exportBomCsv() {
   const allItems = project.sheets.flatMap(s => s.items);
   const lines = [
-    'Oznacenie;Kod;Pristroj;Moduly_TE;Strata_W;Okruh;Kabel;Miestnost',
-    `SKRINA;SKRINA-${project.supply.boardModules}M;${project.supply.boardSeries};${project.supply.boardModules};0;Rozvadzac;${project.supply.incomingCable};-`
+    'Oznacenie;Vyrobca;Pristroj_Typ;Kod;Moduly_TE;Strata_W;Okruh;Kabel;Miestnost',
+    `ROZVADZAC;${project.supply.boardBrand};${getFullBoardDescription()} (${project.supply.boardMount});SKRINA-${project.supply.boardModules}M;${project.supply.boardModules};0;Rozvadzac;${project.supply.incomingCable};-`
   ];
-  allItems.forEach(it => lines.push(`${it.tag};${buildOrderCode(it)};${it.typeLabel};${calcItemTe(it)};${calcItemPvWatts(it)};${it.circuit};${it.cable};${it.room}`));
+  allItems.forEach(it => lines.push(`${it.tag};${it.brand || ''};${autoModelByBrand(it)};${buildOrderCode(it)};${calcItemTe(it)};${calcItemPvWatts(it)};${it.circuit};${it.cable};${it.room}`));
   const blob = new Blob(["\uFEFF" + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1201,12 +1595,7 @@ function exportBomCsv() {
 }
 
 /* ============================================================================
-   7. OPRAVENÝ VÝKRESOVÝ ENGINE v0.7:
-      1) Ak má list Vstupný prívod (QM1 v stĺpci 1), prípojnice L1/L2/L3/N/PE
-         NEVISIA VO VZDUCHU vľavo, ale VYCHÁDZAJÚ ZA VYPÍNAČOM L-KOLENOM DOPRAVA
-         presne ako na vzorovom výkrese 15753.jpg!
-      2) Vodič N ide na KAŽDOM PRVKU s hasN až úplne hore na prípojnicu N s uzlom!
-      3) Každý list má vlastnú sústavu (napr. List 1 = TN-C, List 2 = TN-C-S s PEN->PE+N).
+   7. VÝKRESOVÝ ENGINE (s univerzálnymi výrobcami, L-kolenom prívodu a N až hore)
 ============================================================================ */
 function syncMetaInputs() {
   document.getElementById('metaProject').value = project.meta.projectName;
@@ -1235,18 +1624,10 @@ function selectTab(tabId) { project.activeTab = tabId; renderAll(); }
 
 function addSheet() {
   const prevSheet = project.sheets[project.sheets.length - 1];
-  // Ak bol predchádzajúci list TN-C, nový list automaticky ponúkne prechod na TN-C-S!
   const nextEarth = prevSheet?.earthing === 'TN-C' ? 'TN-C-S' : (prevSheet?.earthing === 'TN-C-S' ? 'TN-S' : (prevSheet?.earthing || 'TN-S'));
   const id = 'sheet_' + Date.now();
-  project.sheets.push({
-    id,
-    title: `List ${project.sheets.length + 1} — Pokračovanie (${nextEarth})`,
-    earthing: nextEarth,
-    items: []
-  });
-  project.activeTab = id;
-  saveLocal();
-  renderAll();
+  project.sheets.push({ id, title: `List ${project.sheets.length + 1} — Pokračovanie (${nextEarth})`, earthing: nextEarth, items: [] });
+  project.activeTab = id; saveLocal(); renderAll();
 }
 
 function renameSheet() {
@@ -1302,7 +1683,6 @@ function updItem(key, val) {
   const found = findSelectedItem();
   if (!found) return;
   found.item[key] = val;
-  if (found.item.isIncoming && key === 'cable') project.supply.incomingCable = val;
   saveLocal(); renderSidebarList(); renderCanvas();
   if (activeRightTab === 'bom') renderBomPanel();
 }
@@ -1353,14 +1733,14 @@ function renderSidebarList() {
   const sh = getActiveSheet();
   cnt.textContent = `${sh.items.length} / 10`;
   if (!sh.items.length) {
-    box.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">List je čistý (prázdny).<br/>Začni napr. vložením <strong>VSTUPNÝ HLAVNÝ VYPÍNAČ Ex9BI</strong> alebo <strong>BOD ROZDELENIA PEN</strong> z katalógu vyššie.</div>`;
+    box.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">List je prázdny.<br/>Vlož prvok z katalógu alebo klikni na <strong>+ Vlastný prvok</strong>.</div>`;
     return;
   }
   box.innerHTML = sh.items.map((it, i) => `
     <div class="el-item ${it.id === project.selectedId ? 'selected' : ''}" onclick="selectItem('${it.id}'); if(window.innerWidth<=1024) setMobileView('edit');">
       <div>
         <strong>${i + 1}. ${esc(it.tag)}</strong> ${it.isIncoming ? '<span style="color:#86efac;font-size:10px;">[VSTUP]</span>' : ''} — ${esc(it.circuit)}
-        <div style="font-size:10px;color:#94a3b8;">${esc(it.typeLabel)}</div>
+        <div style="font-size:10px;color:#94a3b8;">${esc(autoModelByBrand(it))}</div>
       </div>
       <div style="display:flex;gap:3px;">
         <button class="btn" style="padding:2px 6px;font-size:10px;" onclick="event.stopPropagation();swapCols(${i},-1)">←</button>
@@ -1395,6 +1775,7 @@ function buildCoverPageHtml(totalPages) {
   const totalTe = allItems.reduce((a, b) => a + calcItemTe(b), 0);
   const maxTe = Number(project.supply.boardModules) || 36;
   const freePct = Math.round(((maxTe - totalTe) / maxTe) * 100);
+  const usedBrands = Array.from(new Set(allItems.map(x => x.brand).filter(Boolean))).join(', ') || project.supply.boardBrand;
 
   const rows = project.sheets.map((s, i) => `
     <tr>
@@ -1413,7 +1794,7 @@ function buildCoverPageHtml(totalPages) {
               <img src="${LOGO_DATA_URL}" alt="Logo" style="width:54px;height:54px;object-fit:contain;" onerror="this.style.display='none'" />
               <div>
                 <div style="font-size:19px;font-weight:800;">SPRIEVODNÁ TECHNICKÁ DOKUMENTÁCIA ROZVÁDZAČA</div>
-                <div style="font-size:12px;color:#334155;">STN EN 61439-1 / STN EN 61439-2 • Prístroje NOARK Electric</div>
+                <div style="font-size:12px;color:#334155;">STN EN 61439-1 / STN EN 61439-2 • Prístrojové vybavenie: ${esc(usedBrands)}</div>
               </div>
             </div>
             <div style="font-size:12px;">
@@ -1424,7 +1805,7 @@ function buildCoverPageHtml(totalPages) {
           <table class="cover-table" style="margin-top:14px;">
             <tr><th style="width:220px;">Stavba / Projekt</th><td><strong>${esc(project.meta.projectName)}</strong></td></tr>
             <tr><th>Investor / Odberateľ</th><td>${esc(project.meta.investor)}</td></tr>
-            <tr><th>Označenie &amp; Typ rozvádzača</th><td><strong>${esc(project.meta.boardName)}</strong> — ${esc(project.supply.boardMount)} (${esc(project.supply.boardSeries)})</td></tr>
+            <tr><th>Označenie &amp; Skriňa rozvádzača</th><td><strong>${esc(project.meta.boardName)}</strong> — ${esc(getFullBoardDescription())} • ${esc(project.supply.boardMount)} (${esc(project.supply.boardMat || '')})</td></tr>
             <tr><th>Kapacita &amp; Obsadenie</th><td><strong>${totalTe} / ${maxTe} modulov</strong> (Rezerva: ${freePct} %)</td></tr>
             <tr><th>Hlavný prívodný kábel</th><td><strong>${esc(project.supply.incomingCable)}</strong> (${esc(project.supply.incomingFrom)})</td></tr>
             <tr><th>Zodpovedný riešiteľ</th><td>${esc(project.meta.author)}</td></tr>
@@ -1467,15 +1848,7 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
   const is1F = sup.phaseSystem === '1F_230';
   const earth = sheet.earthing || sup.earthing || 'TN-S';
 
-  // Farby vodičov podľa STN
-  const COL_L1 = '#0f172a'; // L1 / L čierna alebo hnedá (na vzore 15753 čierna + hnedá + sivá)
-  const COL_L2 = '#92400e'; // L2 hnedá
-  const COL_L3 = '#64748b'; // L3 sivá
-  const COL_N  = '#1d4ed8'; // N modrá
-  const COL_PE = '#16a34a'; // PE / PEN zeleno-žltá
-  const COL_CTRL = '#7c3aed';
-
-  // Všetky horné prípojnice (vrátane N a PE) sú HORE nad prístrojmi presne ako na vzore 15753.jpg!
+  const COL_L1 = '#0f172a', COL_L2 = '#92400e', COL_L3 = '#64748b', COL_N = '#1d4ed8', COL_PE = '#16a34a', COL_CTRL = '#7c3aed';
   const busY = is1F
     ? { L1: 74, L2: 74, L3: 74, N: 96, PE: 118 }
     : { L1: 66, L2: 82, L3: 98, N: 114, PE: 130 };
@@ -1484,21 +1857,15 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
   const allItems = project.sheets.flatMap(s => s.items);
   const usedTe = allItems.reduce((a, b) => a + calcItemTe(b), 0);
 
-  // Zisti, či má tento list Vstupný prívod (napr. QM1) alebo Bod rozdelenia PEN, aby prípojnice neviseli vľavo vo vzduchu!
   const incomingIdx = sheet.items.findIndex(x => x.isIncoming);
   const penSplitIdx = sheet.items.findIndex(x => x.kind === 'PEN_SPLIT');
 
   let out = [`<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">`];
   out.push(`<defs>
-    <marker id="ctrlArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <polygon points="0 0, 7 3.5, 0 7" fill="${COL_CTRL}" />
-    </marker>
-    <marker id="inArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-      <polygon points="0 0, 7 3.5, 0 7" fill="#dc2626" />
-    </marker>
+    <marker id="ctrlArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><polygon points="0 0, 7 3.5, 0 7" fill="${COL_CTRL}" /></marker>
+    <marker id="inArrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><polygon points="0 0, 7 3.5, 0 7" fill="#dc2626" /></marker>
   </defs>`);
 
-  // Výkresový rámec 1..10 a A..F
   out.push(`<rect x="10" y="10" width="${W-20}" height="${H-20}" fill="#fff" stroke="#000" stroke-width="2"/>`);
   out.push(`<rect x="34" y="32" width="${W-48}" height="${H-46}" fill="none" stroke="#000" stroke-width="1.2"/>`);
 
@@ -1518,20 +1885,7 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
 
   out.push(`<text x="615" y="49" font-size="10.5" font-weight="800" text-anchor="middle">${escSvg(buildSheetSupplyHeader(sheet))}</text>`);
 
-  // Odkiaľ začínajú horné vodorovné prípojnice?
-  // Ak je na liste Vstupný vypínač (stĺpec incomingIdx), prípojnice začínajú PRÁVE NA JEHO VÝSTUPE (pravouhlé L-koleno doprava, žiadna čiara vľavo od neho!).
-  // Ak je to pokračovací list (List 2, List 3) bez nového hlavného prívodu, prichádzajú zľava šípkou z predchádzajúceho listu.
-  const getStartXForBus = (busName, poleOffsetPx = 0) => {
-    if (incomingIdx >= 0) {
-      const inXMid = colAreaX + incomingIdx * colW + colW / 2;
-      return inXMid + poleOffsetPx;
-    }
-    return 80;
-  };
-
-  // Vykreslenie vodorovných prípojníc hore
   const drawHorizontalBus = (label, y, color, startX, dashed = false) => {
-    // Popis prípojnice
     if (incomingIdx >= 0) {
       out.push(`<text x="1136" y="${y - 3}" font-size="9.5" font-weight="800" fill="${color}" text-anchor="end">${label}</text>`);
     } else {
@@ -1539,53 +1893,41 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
       if (sheetIdx > 0) out.push(`<polygon points="80,${y} 88,${y-3.5} 88,${y+3.5}" fill="${color}"/>`);
     }
     out.push(`<line x1="${startX}" y1="${y}" x2="1142" y2="${y}" stroke="${color}" stroke-width="1.9" ${dashed ? 'stroke-dasharray="7,3"' : ''}/>`);
-    if (sheetIdx < project.sheets.length - 1) {
-      out.push(`<polygon points="1142,${y} 1134,${y-3.5} 1134,${y+3.5}" fill="${color}"/>`);
-    }
+    if (sheetIdx < project.sheets.length - 1) out.push(`<polygon points="1142,${y} 1134,${y-3.5} 1134,${y+3.5}" fill="${color}"/>`);
   };
 
-  // Určenie presných X-pozícií ohybu L-kolena zo vstupného prívodu (podľa 1P vs 3P)
   const inItem = incomingIdx >= 0 ? sheet.items[incomingIdx] : null;
   let inWireX = { L1: 80, L2: 80, L3: 80, N: 80, PE: 80 };
   if (inItem) {
     const inMid = colAreaX + incomingIdx * colW + colW / 2;
     if (!is3P) {
-      // V 1P režime: L ide stredom (-6), N ide vedľa (+8), PE ide (+20) -> každý sa hore zalomí do svojej prípojnice!
       inWireX = { L1: inMid - 6, L2: inMid - 6, L3: inMid - 6, N: inMid + 8, PE: inMid + 20 };
     } else {
-      // V 3P režime: rozostup pólov 14px presne ako na vzore 15753.jpg!
-      if (is1F) {
-        inWireX = { L1: inMid - 14, L2: inMid - 14, L3: inMid - 14, N: inMid, PE: inMid + 14 };
-      } else {
-        inWireX = { L1: inMid - 28, L2: inMid - 14, L3: inMid, N: inMid + 14, PE: inMid + 28 };
-      }
+      inWireX = is1F
+        ? { L1: inMid - 14, L2: inMid - 14, L3: inMid - 14, N: inMid, PE: inMid + 14 }
+        : { L1: inMid - 28, L2: inMid - 14, L3: inMid, N: inMid + 14, PE: inMid + 28 };
     }
   }
 
-  // Ak je na liste samostatný BOD ROZDELENIA PEN (napr. List 2 prechod z TN-C na TN-C-S), N prípojnica začína až v bode rozdelenia PEN!
   let nStartX = inItem ? inWireX.N : 80;
   if (!inItem && penSplitIdx >= 0 && earth === 'TN-C-S') {
     nStartX = colAreaX + penSplitIdx * colW + colW / 2 + 10;
   }
 
   if (sheet.items.length === 0) {
-    // Prázdny list — ukáž jemnú pomôcku uprostred plátna
     out.push(`<text x="590" y="285" font-size="15" font-weight="700" fill="#64748b" text-anchor="middle">Čistý výkresový list (${escSvg(earth)} • ${is1F ? '230V' : '400/230V'})</text>`);
-    out.push(`<text x="590" y="310" font-size="12" fill="#94a3b8" text-anchor="middle">Vľavo v katalógu klikni napr. na "+ Vložiť" pri VSTUPNÝ HLAVNÝ VYPÍNAČ Ex9BI alebo BOD ROZDELENIA PEN.</text>`);
+    out.push(`<text x="590" y="310" font-size="12" fill="#94a3b8" text-anchor="middle">Vľavo v katalógu vlož prvok (Eaton / Hager / Noark / Vlastný) alebo Vstupný hlavný vypínač.</text>`);
   } else {
-    if (is1F) {
-      drawHorizontalBus('L (230V)', busY.L1, COL_L1, inItem ? inWireX.L1 : 80);
-    } else {
+    if (is1F) drawHorizontalBus('L (230V)', busY.L1, COL_L1, inItem ? inWireX.L1 : 80);
+    else {
       drawHorizontalBus('L1', busY.L1, COL_L1, inItem ? inWireX.L1 : 80);
       drawHorizontalBus('L2', busY.L2, COL_L2, inItem ? inWireX.L2 : 80);
       drawHorizontalBus('L3', busY.L3, COL_L3, inItem ? inWireX.L3 : 80);
     }
 
-    if (earth === 'TN-C') {
-      drawHorizontalBus('PEN', busY.PE, COL_PE, inItem ? inWireX.PE : 80, true);
-    } else if (earth === 'IT') {
-      drawHorizontalBus('PE (IT)', busY.PE, COL_PE, inItem ? inWireX.PE : 80, true);
-    } else if (earth === 'TT') {
+    if (earth === 'TN-C') drawHorizontalBus('PEN', busY.PE, COL_PE, inItem ? inWireX.PE : 80, true);
+    else if (earth === 'IT') drawHorizontalBus('PE (IT)', busY.PE, COL_PE, inItem ? inWireX.PE : 80, true);
+    else if (earth === 'TT') {
       drawHorizontalBus('N', busY.N, COL_N, nStartX);
       drawHorizontalBus('PE (RA)', busY.PE, COL_PE, inItem ? inWireX.PE : 80, true);
     } else {
@@ -1594,9 +1936,9 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
     }
   }
 
-  // Spodná tabuľka vývodov (520..650)
+  // Spodná tabuľka vývodov
   const tblTop = 520, rowHeights = [28, 24, 24, 28, 26];
-  const rowLabels = ['Názov okruhu', 'Kábel / Vodič', 'Označenie', 'Odkiaľ / Kam', 'Prístroj / Značka'];
+  const rowLabels = ['Názov okruhu', 'Kábel / Vodič', 'Označenie', 'Odkiaľ / Kam', 'Prístroj / Typ'];
   out.push(`<rect x="34" y="${tblTop}" width="${W-48}" height="130" fill="#fff" stroke="#000" stroke-width="1.2"/>`);
   out.push(`<line x1="${colAreaX}" y1="${tblTop}" x2="${colAreaX}" y2="${tblTop+130}" stroke="#000" stroke-width="1.1"/>`);
 
@@ -1611,35 +1953,30 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
     if (cx <= W - 14) out.push(`<line x1="${cx}" y1="${tblTop}" x2="${cx}" y2="${tblTop+130}" stroke="#000" stroke-width="0.8"/>`);
   }
 
-  // Vykreslenie stĺpcov 1..10
   sheet.items.forEach((it, idx) => {
     const xLeft = colAreaX + idx * colW, xMid = xLeft + colW / 2;
+    it.typeLabel = autoModelByBrand(it);
     if (it.id === project.selectedId && !printModeAll) {
       out.push(`<rect x="${xLeft+2}" y="138" width="${colW-4}" height="378" fill="rgba(2,132,199,0.08)" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="4,2"/>`);
     }
     out.push(`<g style="cursor:pointer" onclick="selectItem('${it.id}')">`);
 
-    if (it.kind === 'PEN_SPLIT') {
-      out.push(drawPenSplitColumn(it, xLeft, xMid, busY, { COL_N, COL_PE }));
-    } else if (it.isIncoming) {
-      out.push(drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, { COL_L1, COL_L2, COL_L3, COL_N, COL_PE }, is1F, earth, is3P));
-    } else if (!is3P) {
-      out.push(drawFeederColumn1P(it, xLeft, xMid, colW, busY, { COL_L1, COL_L2, COL_L3, COL_N, COL_PE }, is1F, earth));
-    } else {
-      out.push(drawFeederColumn3P(it, xLeft, xMid, colW, busY, { COL_L1, COL_L2, COL_L3, COL_N, COL_PE }, is1F, earth));
-    }
+    if (it.kind === 'PEN_SPLIT') out.push(drawPenSplitColumn(it, xLeft, xMid, busY, { COL_N, COL_PE }));
+    else if (it.isIncoming) out.push(drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, { COL_L1, COL_L2, COL_L3, COL_N, COL_PE }, is1F, earth, is3P));
+    else if (!is3P) out.push(drawFeederColumn1P(it, xLeft, xMid, colW, busY, { COL_L1, COL_L2, COL_L3, COL_N, COL_PE }, is1F, earth));
+    else out.push(drawFeederColumn3P(it, xLeft, xMid, colW, busY, { COL_L1, COL_L2, COL_L3, COL_N, COL_PE }, is1F, earth));
 
     const vals = [it.circuit, it.cable, it.mark, it.room, it.typeLabel];
     let ry = tblTop;
     vals.forEach((v, rIdx) => {
       const rh = rowHeights[rIdx];
-      out.push(`<text x="${xMid}" y="${ry + rh/2 + 3.5}" font-size="8.3" font-weight="${rIdx === 0 ? '700' : '500'}" text-anchor="middle">${escSvg(trunc(v, 18))}</text>`);
+      out.push(`<text x="${xMid}" y="${ry + rh/2 + 3.5}" font-size="8.2" font-weight="${rIdx === 0 ? '700' : '500'}" text-anchor="middle">${escSvg(trunc(v, 18))}</text>`);
       ry += rh;
     });
     out.push(`</g>`);
   });
 
-  // Ovládacie väzby (Index odkiaľ -> kam)
+  // Ovládacie väzby
   let linkLane = 0;
   sheet.items.forEach((src, srcIdx) => {
     if (!src.ctrlTargetId && !src.ctrlExtTerm) return;
@@ -1674,7 +2011,7 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
     }
   });
 
-  // Rohová pečiatka s logom HelMcore
+  // Pečiatka s tvojím logom a ľubovoľnou zvolenou skriňou (Eaton, Hager, Noark, Vlastná...)
   const tbY = 650, tbH = 136;
   out.push(`<rect x="34" y="${tbY}" width="${W-48}" height="${tbH}" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
   out.push(`<line x1="390" y1="${tbY}" x2="390" y2="${tbY+tbH}" stroke="#000" stroke-width="1"/>`);
@@ -1692,7 +2029,7 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
   out.push(`<text x="44" y="${tbY+89}" font-size="11" font-weight="700">${escSvg(trunc(project.meta.investor, 46))}</text>`);
   out.push(`<text x="44" y="${tbY+114}" font-size="9.5" fill="#475569">Dátum: <tspan font-weight="700" fill="#000">${escSvg(project.meta.date)}</tspan></text>`);
   out.push(`<text x="190" y="${tbY+114}" font-size="9.5" fill="#0369a1" font-weight="700">Prívod: ${escSvg(trunc(sup.incomingCable, 22))}</text>`);
-  out.push(`<text x="44" y="${tbY+129}" font-size="9">Skriňa: ${escSvg(trunc(sup.boardMount + ' • ' + sup.boardSeries, 52))}</text>`);
+  out.push(`<text x="44" y="${tbY+129}" font-size="9" font-weight="700">Skriňa: ${escSvg(trunc(getFullBoardDescription() + ' • ' + sup.boardMount, 54))}</text>`);
 
   out.push(`<text x="402" y="${tbY+22}" font-size="9.5" fill="#475569">Stavba / Projekt:</text>`);
   out.push(`<text x="402" y="${tbY+42}" font-size="12.5" font-weight="700">${escSvg(trunc(project.meta.projectName, 52))}</text>`);
@@ -1709,29 +2046,18 @@ function buildSchematicSvg(sheet, sheetIdx, totalPages) {
   return out.join('');
 }
 
-/* --- 1. ŠPECIÁLNA ZNAČKA: BOD ROZDELENIA PEN -> PE + N (s mostíkom a MET) --- */
 function drawPenSplitColumn(it, xLeft, xMid, busY, cols) {
   let s = [];
-  const peX = xMid - 10;
-  const nX  = xMid + 10;
-  const splitY = 250;
-
-  // Príchod PEN z hornej PE/PEN prípojnice do uzla rozdelenia
+  const peX = xMid - 10, nX = xMid + 10, splitY = 250;
   s.push(`<circle cx="${peX}" cy="${busY.PE}" r="3.5" fill="${cols.COL_PE}"/>`);
   s.push(`<line x1="${peX}" y1="${busY.PE}" x2="${peX}" y2="472" stroke="${cols.COL_PE}" stroke-width="2"/>`);
-
-  // Uzol rozdelenia PEN -> odbočenie mostíka N a výstup N nahor do prípojnice N!
   s.push(`<circle cx="${peX}" cy="${splitY}" r="4.2" fill="#000"/>`);
   s.push(`<line x1="${peX}" y1="${splitY}" x2="${nX}" y2="${splitY}" stroke="#000" stroke-width="2.2"/>`);
   s.push(`<circle cx="${nX}" cy="${splitY}" r="3.8" fill="${cols.COL_N}"/>`);
   s.push(`<line x1="${nX}" y1="${splitY}" x2="${nX}" y2="${busY.N}" stroke="${cols.COL_N}" stroke-width="1.8"/>`);
   s.push(`<circle cx="${nX}" cy="${busY.N}" r="3.5" fill="${cols.COL_N}"/>`);
-
-  // Popis mostíka rozdelenia PEN
   s.push(`<rect x="${xMid-38}" y="${splitY+10}" width="76" height="22" rx="3" fill="#f0fdf4" stroke="${cols.COL_PE}" stroke-width="1.2"/>`);
   s.push(`<text x="${xMid}" y="${splitY+24}" font-size="8.2" font-weight="800" text-anchor="middle">PEN → PE + N</text>`);
-
-  // Zvod dole na uzemňovaciu svorku MET + symbol zeme
   s.push(`<rect x="${peX-18}" y="472" width="36" height="18" fill="#dcfce7" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
   s.push(`<text x="${peX}" y="484" font-size="8.8" font-weight="800" text-anchor="middle">MET</text>`);
   s.push(`<line x1="${peX}" y1="490" x2="${peX}" y2="500" stroke="${cols.COL_PE}" stroke-width="1.5"/>`);
@@ -1741,38 +2067,27 @@ function drawPenSplitColumn(it, xLeft, xMid, busY, cols) {
   return s.join('');
 }
 
-/* --- 2. VSTUPNÝ PRÍVOD ROZVÁDZAČA (zdola -> cez QM1 -> hore sa pravouhlo láme do prípojníc doprava ako na 15753.jpg!) --- */
 function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, earth, is3P) {
   let s = [];
-  const swTopY = 340;
-  const swBotY = 382;
-
+  const swTopY = 340, swBotY = 382;
   s.push(`<text x="${xLeft+6}" y="${swTopY - 12}" font-size="10" font-weight="800">${escSvg(it.tag)}</text>`);
-  s.push(`<text x="${xLeft+6}" y="${swTopY}" font-size="8" font-weight="700" fill="#334155">${escSvg(it.typeLabel)}</text>`);
+  s.push(`<text x="${xLeft+6}" y="${swTopY}" font-size="7.8" font-weight="700" fill="#334155">${escSvg(trunc(it.typeLabel, 15))}</text>`);
 
   if (!is3P) {
-    // 1-PÓLOVÉ ZOBRAZENIE VSTUPU: L ide cez vypínač a hore sa v L-kolene láme do prípojnice L; N a PE idú paralelne až úplne hore do prípojníc N a PE!
     const lx = inWireX.L1, nx = inWireX.N, pex = inWireX.PE;
-
-    // Vstup zdola do vypínača (L)
     s.push(`<circle cx="${lx}" cy="486" r="3.5" fill="#fff" stroke="#000" stroke-width="1.4"/>`);
     s.push(`<line x1="${lx}" y1="512" x2="${lx}" y2="490" stroke="#dc2626" stroke-width="1.8" marker-end="url(#inArrow)"/>`);
     s.push(`<line x1="${lx}" y1="482" x2="${lx}" y2="${swBotY}" stroke="${cols.COL_L1}" stroke-width="1.8"/>`);
-    // Značka hlavného vypínača (zdola nahor)
     s.push(`<line x1="${lx-5}" y1="${swTopY}" x2="${lx+5}" y2="${swTopY}" stroke="#000" stroke-width="1.6"/>`);
     s.push(`<line x1="${lx}" y1="${swBotY}" x2="${lx-10}" y2="${swTopY+3}" stroke="#000" stroke-width="1.9"/>`);
-    // Za vypínačom ide zvislo hore na busY.L1 (kde sa pravouhlo napája na prípojnicu doprava!)
     s.push(`<line x1="${lx}" y1="${swTopY}" x2="${lx}" y2="${busY.L1}" stroke="${cols.COL_L1}" stroke-width="1.9"/>`);
 
-    // Šikmá značka počtu fázových vodičov
     const fCnt = is1F ? 1 : 3;
     s.push(`<line x1="${lx-5}" y1="220" x2="${lx+5}" y2="210" stroke="#000" stroke-width="1.2"/>`);
     s.push(`<text x="${lx+7}" y="218" font-size="8.5" font-weight="700">${fCnt}</text>`);
 
-    // Ak je sústava s N (TN-S / TT / TN-C-S), vodič N ide zdola (alebo z rozdelenia PEN) AŽ ÚPLNE HORE na busY.N!
     if (earth !== 'TN-C' && earth !== 'IT') {
       if (earth === 'TN-C-S') {
-        // Pri TN-C-S sa z PEN oddeľuje N pred vypínačom a ide až hore do prípojnice N
         s.push(`<circle cx="${pex}" cy="425" r="3.6" fill="#000"/>`);
         s.push(`<line x1="${pex}" y1="425" x2="${nx}" y2="425" stroke="${cols.COL_N}" stroke-width="1.6"/>`);
         s.push(`<circle cx="${nx}" cy="425" r="3" fill="${cols.COL_N}"/>`);
@@ -1785,7 +2100,6 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
           s.push(`<line x1="${nx}" y1="425" x2="${nx}" y2="${busY.N}" stroke="${cols.COL_N}" stroke-width="1.8"/>`);
         }
       } else {
-        // Čistá TN-S / TT: N prichádza zdola cez svorku a ide AŽ ÚPLNE HORE do busY.N!
         s.push(`<circle cx="${nx}" cy="486" r="3.5" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
         if (it.nThroughPole) {
           s.push(`<line x1="${nx}" y1="482" x2="${nx}" y2="${swBotY}" stroke="${cols.COL_N}" stroke-width="1.6"/>`);
@@ -1798,14 +2112,12 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
       }
     }
 
-    // PE / PEN vodič ide zdola AŽ ÚPLNE HORE do prípojnice PE / PEN!
     s.push(`<circle cx="${pex}" cy="486" r="3.5" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.4"/>`);
     s.push(`<line x1="${pex}" y1="482" x2="${pex}" y2="${busY.PE}" stroke="${cols.COL_PE}" stroke-width="1.8" stroke-dasharray="7,3"/>`);
     s.push(`<text x="${xMid}" y="504" font-size="8" font-weight="800" text-anchor="middle">${escSvg(it.term)} (${escSvg(trunc(it.cable, 12))})</text>`);
     return s.join('');
   }
 
-  // 3-PÓLOVÉ ZOBRAZENIE VSTUPU (presne podľa vzoru 15753.jpg: každý pól L1, L2, L3, N, PE ide zdola a hore sa pravouhlo zalomí do svojej prípojnice!)
   const fList = is1F ? ['L1'] : ['L1','L2','L3'];
   fList.forEach(p => {
     const px = inWireX[p];
@@ -1833,55 +2145,44 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
     }
   }
 
-  // Mechanická väzba cez póly vypínača
   const leftLink = inWireX.L1 - 4;
   const rightLink = (it.nThroughPole && earth !== 'TN-C' && earth !== 'IT') ? inWireX.N : inWireX[fList[fList.length - 1]];
   s.push(`<line x1="${leftLink}" y1="${swTopY+18}" x2="${rightLink}" y2="${swTopY+18}" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
 
-  // PE / PEN až hore do busY.PE
   s.push(`<circle cx="${inWireX.PE}" cy="486" r="3" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
   s.push(`<line x1="${inWireX.PE}" y1="483" x2="${inWireX.PE}" y2="${busY.PE}" stroke="${cols.COL_PE}" stroke-width="1.7" stroke-dasharray="7,3"/>`);
   s.push(`<text x="${xMid}" y="504" font-size="8" font-weight="800" text-anchor="middle">${escSvg(it.term)} • ${escSvg(trunc(it.cable, 13))}</text>`);
   return s.join('');
 }
 
-/* --- 3. VÝVODOVÝ STĹPEC V 1-PÓLOVEJ SCHÉME (N AJ PE IDÚ VŽDY AŽ ÚPLNE HORE NA HORNÚ PRÍPOJNICU S UZLOM!) --- */
 function drawFeederColumn1P(it, xLeft, xMid, colW, busY, cols, is1F, earth) {
   let s = [];
   const mainPhase = is1F ? 'L1' : (it.phases[0] || 'L1');
   const tapY = busY[mainPhase] || busY.L1;
   const lineCol = mainPhase === 'L1' ? cols.COL_L1 : (mainPhase === 'L2' ? cols.COL_L2 : cols.COL_L3);
 
-  const lx = xMid - 6;
-  const nx = xMid + 10;
-  const pex = xMid + 22;
+  const lx = xMid - 6, nx = xMid + 10, pex = xMid + 22;
   const hasNWire = earth !== 'TN-C' && earth !== 'IT' && it.hasN;
 
-  // Fázový vodič L: z hornej prípojnice s uzlom!
   s.push(`<circle cx="${lx}" cy="${tapY}" r="3.2" fill="${lineCol}"/>`);
   s.push(`<line x1="${lx}" y1="${tapY}" x2="${lx}" y2="210" stroke="${lineCol}" stroke-width="1.5"/>`);
 
-  // Šikmá značka počtu vodičov
   const wireCount = (is1F ? 1 : it.phases.length) + (hasNWire ? 1 : 0) + (it.hasPE ? 1 : 0);
   s.push(`<line x1="${lx-5}" y1="168" x2="${lx+5}" y2="158" stroke="#000" stroke-width="1.1"/>`);
   s.push(`<text x="${lx+7}" y="166" font-size="8.5" font-weight="700">${wireCount}</text>`);
   s.push(`<text x="${lx-6}" y="154" font-size="8" text-anchor="end" fill="#334155">${is1F ? 'L' : it.phases.join(',')}</text>`);
 
-  // Vykreslenie značky prístroja na vodiči L (y = 210..270)
   s.push(drawSymbol1P(it, lx, 210, lineCol));
 
-  // Popis vľavo od prístroja
   s.push(`<text x="${lx-12}" y="220" font-size="9.5" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
-  s.push(`<text x="${lx-12}" y="232" font-size="7.8" text-anchor="end">${escSvg(trunc(it.catId, 12))}</text>`);
+  s.push(`<text x="${lx-12}" y="232" font-size="7.6" text-anchor="end">${escSvg(trunc(it.brand || '', 11))}</text>`);
   s.push(`<text x="${lx-12}" y="244" font-size="8" font-weight="700" text-anchor="end">${escSvg(trunc(it.rating, 13))}</text>`);
 
   if (it.kind === 'SPD') {
-    // Pri SPD pre TN-S (s N) ide aj modrý N z hornej prípojnice N s uzlom do SPD!
     if (hasNWire) {
       s.push(`<circle cx="${nx}" cy="${busY.N}" r="3.1" fill="${cols.COL_N}"/>`);
       s.push(`<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="210" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
     }
-    // Zvod zo SPD na prípojnicu PE/PEN hore s uzlom + dole na MET
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="3.1" fill="${cols.COL_PE}"/>`);
     s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="280" stroke="${cols.COL_PE}" stroke-width="1.4" stroke-dasharray="5,2"/>`);
     s.push(`<line x1="${lx}" y1="280" x2="${pex}" y2="280" stroke="${cols.COL_PE}" stroke-width="1.5"/>`);
@@ -1892,7 +2193,6 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, cols, is1F, earth) {
   }
 
   if (it.kind === 'RCD') {
-    // Chránič má aj pól N — N ide Z HORNEJ PRÍPOJNICE N s uzlom cez kontakt chrániča!
     if (hasNWire) {
       s.push(`<circle cx="${nx}" cy="${busY.N}" r="3.1" fill="${cols.COL_N}"/>`);
       s.push(`<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="210" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
@@ -1905,28 +2205,23 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, cols, is1F, earth) {
     return s.join('');
   }
 
-  // Výstup L dole na svorku
   const startBottomY = (it.kind === 'CONTACTOR' || it.kind === 'RELAY') ? 350 : (it.kind === 'METER' || it.kind === 'PSU_24V' ? 336 : 270);
   s.push(`<line x1="${lx}" y1="${startBottomY}" x2="${lx}" y2="480" stroke="${lineCol}" stroke-width="1.5"/>`);
   s.push(`<circle cx="${lx}" cy="484" r="3.4" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
 
-  // OPRAVA: Vodič N ide AŽ ÚPLNE HORE NA HORNÚ PRÍPOJNICU N S UZLOVOU BODKOU!
   if (hasNWire) {
     s.push(`<circle cx="${nx}" cy="${busY.N}" r="3.2" fill="${cols.COL_N}"/>`);
     if (it.nThroughPole || it.kind === 'RCBO') {
-      // N prechádza aj spínaným pólom (2P / 1P+N / RCBO)
       s.push(`<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="210" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
       s.push(`<line x1="${nx}" y1="210" x2="${nx-8}" y2="246" stroke="${cols.COL_N}" stroke-width="1.6"/>`);
       s.push(`<line x1="${lx-4}" y1="228" x2="${nx-4}" y2="228" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
       s.push(`<line x1="${nx}" y1="248" x2="${nx}" y2="480" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
     } else {
-      // Plná modrá čiara z hornej prípojnice N až dole na svorku N!
       s.push(`<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="480" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
     }
     s.push(`<circle cx="${nx}" cy="484" r="3.4" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.3"/>`);
   }
 
-  // Vodič PE / PEN ide AŽ ÚPLNE HORE NA HORNÚ PRÍPOJNICU PE S UZLOM!
   if (it.hasPE) {
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="3.2" fill="${cols.COL_PE}"/>`);
     s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="480" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
@@ -1963,13 +2258,11 @@ function drawSymbol1P(it, x, yTop, col) {
     g.push(`<line x1="${x}" y1="${yTop+124}" x2="${x}" y2="${yTop+140}" stroke="${col}" stroke-width="1.5"/>`);
     if (it.coil) g.push(`<text x="${x-22}" y="${yTop+130}" font-size="7" fill="#0369a1" text-anchor="middle">${escSvg(trunc(it.coil, 14))}</text>`);
   } else if (it.kind === 'CTRL_SYM') {
-    // Ovládacie tlačidlo NO / NC STOP / Prepínač I-0-II
     g.push(`<line x1="${x}" y1="${yTop}" x2="${x-10}" y2="${yTop+34}" stroke="#000" stroke-width="1.7"/>`);
     g.push(`<line x1="${x-5}" y1="${yTop+18}" x2="${x-18}" y2="${yTop+18}" stroke="#000" stroke-width="1.2" stroke-dasharray="2,2"/>`);
     g.push(`<path d="M ${x-18} ${yTop+12} L ${x-23} ${yTop+12} L ${x-23} ${yTop+24} L ${x-18} ${yTop+24}" fill="none" stroke="#dc2626" stroke-width="1.5"/>`);
     g.push(`<line x1="${x}" y1="${yTop+36}" x2="${x}" y2="${yTop+60}" stroke="${col}" stroke-width="1.5"/>`);
   } else if (it.kind === 'SIGNAL_LED') {
-    // Signálka (kruh s krížom X1/X2)
     g.push(`<line x1="${x}" y1="${yTop}" x2="${x}" y2="${yTop+18}" stroke="${col}" stroke-width="1.5"/>`);
     g.push(`<circle cx="${x}" cy="${yTop+30}" r="11" fill="#fef9c3" stroke="#000" stroke-width="1.4"/>`);
     g.push(`<line x1="${x-7.5}" y1="${yTop+22.5}" x2="${x+7.5}" y2="${yTop+37.5}" stroke="#000" stroke-width="1.2"/>`);
@@ -2007,19 +2300,16 @@ function drawBreakerContact(x, yTop, col) {
   `;
 }
 
-/* --- 4. VÝVODOVÝ STĹPEC V 3-PÓLOVEJ SCHÉME (všetky póly L1,L2,L3,N,PE až hore s uzlom) --- */
 function drawFeederColumn3P(it, xLeft, xMid, colW, busY, cols, is1F, earth) {
   let s = [];
   const activePhases = is1F ? ['L1'] : [...it.phases];
   const poles = [...activePhases];
   const hasNWire = earth !== 'TN-C' && earth !== 'IT' && it.hasN;
-  if (hasNWire && (it.nThroughPole || it.kind === 'RCD' || it.kind === 'RCBO' || it.kind === 'SPD' || it.kind === 'METER')) {
-    poles.push('N');
-  }
+  if (hasNWire && (it.nThroughPole || it.kind === 'RCD' || it.kind === 'RCBO' || it.kind === 'SPD' || it.kind === 'METER')) poles.push('N');
 
   const spacing = 13, startX = xMid - ((poles.length - 1) * spacing) / 2 - 6;
   s.push(`<text x="${xLeft+6}" y="178" font-size="9.5" font-weight="800">${escSvg(it.tag)}</text>`);
-  s.push(`<text x="${xLeft+6}" y="190" font-size="7.8" fill="#334155">${escSvg(trunc(it.typeLabel, 15))}</text>`);
+  s.push(`<text x="${xLeft+6}" y="190" font-size="7.6" fill="#334155">${escSvg(trunc(it.typeLabel, 16))}</text>`);
 
   if (poles.length > 1) s.push(`<line x1="${startX - 5}" y1="226" x2="${startX + (poles.length - 1)*spacing + 5}" y2="226" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
 
@@ -2051,14 +2341,12 @@ function drawFeederColumn3P(it, xLeft, xMid, colW, busY, cols, is1F, earth) {
     return s.join('');
   }
 
-  // Samostatný N vodič až hore do prípojnice N s uzlom!
   if (hasNWire && !poles.includes('N')) {
     const nx = rightEdge + 11;
     s.push(`<circle cx="${nx}" cy="${busY.N}" r="2.8" fill="${cols.COL_N}"/>`);
     s.push(`<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="480" stroke="${cols.COL_N}" stroke-width="1.3"/>`);
     s.push(`<circle cx="${nx}" cy="484" r="3" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.2"/>`);
   }
-  // PE vodič až hore do prípojnice PE s uzlom!
   if (it.hasPE) {
     const pex = rightEdge + (hasNWire && !poles.includes('N') ? 21 : 11);
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.8" fill="${cols.COL_PE}"/>`);
