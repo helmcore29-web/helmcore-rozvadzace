@@ -2637,11 +2637,15 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, ea
   s.push(`<circle cx="${lx}" cy="${tapLY}" r="3.1" fill="${lineCol}"/>`);
   s.push(`<line x1="${lx}" y1="${tapLY}" x2="${lx}" y2="${devTopY}" stroke="${lineCol}" stroke-width="1.5"/>`);
 
-  if (!rcdFeed) {
-    const wireCount = (is1F ? 1 : it.phases.length) + (hasNWire ? 1 : 0) + (it.hasPE ? 1 : 0);
-    s.push(`<line x1="${lx-5}" y1="164" x2="${lx+5}" y2="154" stroke="#000" stroke-width="1.1"/>`);
-    s.push(`<text x="${lx+7}" y="162" font-size="8.2" font-weight="700">${wireCount}</text>`);
-    s.push(`<text x="${lx-6}" y="150" font-size="7.8" text-anchor="end" fill="#334155">${is1F ? 'L' : it.phases.join(',')}</text>`);
+ if (!rcdFeed) {
+    const phaseCnt = is1F ? 1 : it.phases.length;
+    if (phaseCnt > 1) {
+      s.push(`<line x1="${lx-5}" y1="164" x2="${lx+5}" y2="154" stroke="#000" stroke-width="1.1"/>`);
+      s.push(`<text x="${lx+7}" y="162" font-size="8.2" font-weight="700">${phaseCnt}</text>`);
+    }
+    if (!is1F) {
+      s.push(`<text x="${lx-6}" y="152" font-size="7.8" font-weight="700" text-anchor="end" fill="#334155">${it.phases.join(',')}</text>`);
+    }
   }
 
   // Značka hlavného prvku v stĺpci
@@ -2817,8 +2821,9 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
   const swTopY = 340, swBotY = 382;
   if (!is3P) {
     const lx = inWireX.L1, nx = inWireX.N, pex = inWireX.PE;
-    s.push(`<text x="${lx - 8}" y="${swTopY - 12}" font-size="9.5" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
-    s.push(`<text x="${lx - 8}" y="${swTopY}" font-size="7.5" font-weight="700" fill="#334155" text-anchor="end">${escSvg(trunc(it.typeLabel, 14))}</text>`);
+  s.push(`<text x="${lx - 8}" y="${swTopY - 18}" font-size="9.5" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
+    s.push(`<text x="${lx - 8}" y="${swTopY - 7}" font-size="7.5" fill="#334155" text-anchor="end">${escSvg(trunc(it.brand || '', 12))}</text>`);
+    s.push(`<text x="${lx - 8}" y="${swTopY + 4}" font-size="8" font-weight="700" text-anchor="end">${escSvg(it.rating)}</text>`);
     s.push(`<circle cx="${lx}" cy="486" r="3.5" fill="#fff" stroke="#000" stroke-width="1.4"/>`);
     s.push(`<line x1="${lx}" y1="512" x2="${lx}" y2="490" stroke="#dc2626" stroke-width="1.8" marker-end="url(#inArrow)"/>`);
     s.push(`<line x1="${lx}" y1="482" x2="${lx}" y2="${swBotY}" stroke="${cols.COL_L1}" stroke-width="1.8"/>`);
@@ -2826,9 +2831,10 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
     s.push(`<line x1="${lx}" y1="${swBotY}" x2="${lx-10}" y2="${swTopY+3}" stroke="#000" stroke-width="1.9"/>`);
     s.push(`<line x1="${lx}" y1="${swTopY}" x2="${lx}" y2="${busY.L1}" stroke="${cols.COL_L1}" stroke-width="1.9"/>`);
 
-    const totalWires = (is1F ? 1 : 3) + (earth !== 'TN-C' && earth !== 'IT' ? 1 : 0) + 1;
-    s.push(`<line x1="${lx-5}" y1="205" x2="${lx+5}" y2="195" stroke="#000" stroke-width="1.2"/>`);
-    s.push(`<text x="${lx+6}" y="203" font-size="8.2" font-weight="700">${totalWires}</text>`);
+    if (!is1F) {
+      s.push(`<line x1="${lx-5}" y1="205" x2="${lx+5}" y2="195" stroke="#000" stroke-width="1.2"/>`);
+      s.push(`<text x="${lx+6}" y="203" font-size="8.2" font-weight="700">3</text>`);
+    }
 
     if (earth !== 'TN-C' && earth !== 'IT') {
       if (earth === 'TN-C-S') {
