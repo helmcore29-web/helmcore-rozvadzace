@@ -7237,6 +7237,523 @@ if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   project.sheets.forEach(sh => syncSheetTncToTnsZones(sh));
   renderAll();
 }
+/* ============================================================================
+   13. MODUL (BOD 6 — FINÁLE): SÚKROMNÁ PEČIATKA V SUPABASE (BEZ VEREJNÉHO SÚBORU)
+       + UZAMKNUTIE EDITORA + PDF/FOTO PRÍLOHY K ROZVÁDZAČU + SERVISNÉ TLAČIDLO
+       A DOPYTY Z QR DIGITÁLNEHO PASU
+============================================================================ */
+let hcServiceRequestsCache = [];
+
+(function initModule13SecurityAndQr() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-req-badge {
+      background:#dc2626; color:#fff; font-size:10px; font-weight:900;
+      padding:1px 6px; border-radius:999px; margin-left:4px;
+    }
+    .hc-att-row {
+      display:flex; justify-content:space-between; align-items:center; gap:8px;
+      padding:5px 8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:4px;
+      font-size:10.5px; margin-top:4px; color:#0f172a;
+    }
+    .hc-pub-btn-cta {
+      background:#16a34a; color:#ffffff; border:none; border-radius:7px;
+      padding:9px 14px; font-size:12.5px; font-weight:800; cursor:pointer;
+      display:inline-flex; align-items:center; gap:6px; text-decoration:none;
+    }
+    .hc-pub-btn-cta:hover { background:#15803d; }
+  `;
+  document.head.appendChild(st);
+
+  function lockDownPublicAuthScreen() {
+    if (isPublicQrMode()) return;
+    // Skry voľné tlačidlo "Lokálny režim bez prihlásenia", aby sa cudzí návštevník nedostal do editora
+    document.querySelectorAll('#authScreen button').forEach(b => {
+      const txt = (b.textContent || '').toLowerCase();
+      if (txt.includes('lokáln') || txt.includes('bez prihlásenia') || txt.includes('offline')) {
+        b.style.display = 'none';
+      }
+    });
+
+    // Vlož skrytý input pre nahratie novej pečiatky priamo do súkromného Supabase trezoru
+    if (!document.getElementById('hcPrivStampInput')) {
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.id = 'hcPrivStampInput';
+      inp.accept = 'image/*';
+      inp.style.display = 'none';
+      inp.onchange = uploadStampDirectlyToSupabase;
+      document.body.appendChild(inp);
+    }
+
+    // Vlož skrytý input pre nahrávanie PDF / Foto príloh k rozvádzaču
+    if (!document.getElementById('hcPassportFileInput')) {
+      const fInp = document.createElement('input');
+      fInp.type = 'file';
+      fInp.id = 'hcPassportFileInput';
+      fInp.accept = '.pdf,image/*';
+      fInp.style.display = 'none';
+      fInp.onchange = handlePassportAttachmentUpload;
+      document.body.appendChild(fInp);
+    }
+
+    // Pridaj do hornej lišty tlačidlo "🔔 Dopyty z QR" + Modálne okno so správami od klientov
+    const btnCloud = document.querySelector('.topbar button[onclick*="Cloud"]') || document.getElementById('btnTemplatesModal');
+    if (btnCloud && !document.getElementById('btnQrLeadsModal')) {
+      const b = document.createElement('button');
+      b.id = 'btnQrLeadsModal';
+      b.className = 'btn';
+      b.style.borderColor = '#22c55e';
+      b.style.color = '#86efac';
+      b.innerHTML = '🔔 Dopyty z QR <span id="hcQrLeadsCount" style="display:none;" class="hc-req-badge">0</span>';
+      b.onclick = openServiceLeadsModal;
+      btnCloud.insertAdjacentElement('afterend', b);
+    }
+
+    if (!document.getElementById('hcServiceLeadsModal')) {
+      const m = document.createElement('div');
+      m.id = 'hcServiceLeadsModal';
+      m.className = 'hc-tpl-overlay';
+      m.innerHTML = `
+        <div class="hc-tpl-box" style="max-width:720px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:10px;">
+            <div style="font-size:15px;font-weight:800;color:#86efac;">🔔 Servisné požiadavky a objednávky OPaOS z QR štítkov</div>
+            <button class="btn btn-danger" onclick="document.getElementById('hcServiceLeadsModal').classList.remove('open')">✕ Zavrieť</button>
+          </div>
+          <div id="hcServiceLeadsListBox" style="font-size:12px;color:#cbd5e1;">Načítavam požiadavky...</div>
+        </div>
+      `;
+      document.body.appendChild(m);
+    }
+  }
+
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', lockDownPublicAuthScreen);
+  else lockDownPublicAuthScreen();
+})();
+
+/* ============================================================================
+   1. SÚKROMNÝ TREZOR PEČIATKY V SUPABASE (Umožní zmazať pečiatka.png.jpg z GitHubu!)
+============================================================================ */
+let stampSavedInSupabase = false;
+
+async function syncPrivateStampFromSupabase() {
+  if (!db || !loggedUser || isPublicQrMode()) return;
+  try {
+    const { data, error } = await db
+      .from('company_private_assets')
+      .select('stamp_data_url')
+      .eq('user_id', loggedUser.id)
+      .maybeSingle();
+
+    if (!error && data && data.stamp_data_url) {
+      STAMP_DATA_URL = data.stamp_data_url;
+      stampSavedInSupabase = true;
+      renderCanvas();
+      return;
+    }
+
+    // Ak v Supabase ešte pečiatka nie je, ale načítala sa z dočasného GitHub súboru, rovno ju bezpečne ulož do Supabase!
+    if (STAMP_DATA_URL && !stampSavedInSupabase) {
+      const up = await db.from('company_private_assets').upsert({
+        user_id: loggedUser.id,
+        stamp_data_url: STAMP_DATA_URL,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id' });
+      if (!up.error) {
+        stampSavedInSupabase = true;
+        renderCanvas();
+      }
+    }
+  } catch (_) {}
+}
+
+function triggerPrivateStampSelect() {
+  document.getElementById('hcPrivStampInput')?.click();
+}
+
+function uploadStampDirectlyToSupabase(ev) {
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  if (!db || !loggedUser) {
+    alert('Pre uloženie súkromnej pečiatky do trezoru Supabase musíš byť prihlásený.');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = async () => {
+      const cleanedPng = cleanStampToTransparentInk(img);
+      const { error } = await db.from('company_private_assets').upsert({
+        user_id: loggedUser.id,
+        stamp_data_url: cleanedPng,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id' });
+
+      if (error) {
+        alert('Chyba uloženia pečiatky do Supabase (skontroluj, či si spustil SQL z Kroku 1): ' + error.message);
+        return;
+      }
+      STAMP_DATA_URL = cleanedPng;
+      stampSavedInSupabase = true;
+      stampShowGlobal = true;
+      localStorage.setItem('hc_stamp_enabled', '1');
+      renderCanvas();
+      alert('✔ Pečiatka je bezpečne uložená v súkromnom Supabase trezore! Teraz môžeš súbor pečiatka.png.jpg vymazať z verejného GitHubu.');
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// Prepis indikátora pečiatky tak, aby ukazoval stav uloženia v súkromnom Supabase trezore
+buildStampStatusChipHtml = function() {
+  if (STAMP_DATA_URL) {
+    return `
+      <span style="display:inline-flex;align-items:center;gap:6px;background:#1e293b;padding:3px 8px;border-radius:5px;border:1px solid #22c55e;font-size:11px;color:#86efac;">
+        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+          <input type="checkbox" ${stampShowGlobal ? 'checked' : ''} onchange="toggleRepoStamp(this.checked)" />
+          <strong>${stampSavedInSupabase ? '🔐 Pečiatka zo Supabase ZAP' : '🔏 Pečiatka ZAP'}</strong>
+        </label>
+        <button class="btn" style="padding:2px 6px;font-size:10px;" onclick="triggerPrivateStampSelect()" title="Nahrať / zmeniť pečiatku v súkromnom Supabase">Zmeniť</button>
+      </span>
+    `;
+  }
+  return `
+    <button class="btn" style="border-color:#38bdf8;color:#bae6fd;font-size:11px;" onclick="triggerPrivateStampSelect()">
+      🔐 Nahrať pečiatku do súkromného Supabase
+    </button>
+  `;
+};
+
+/* Automatická synchronizácia pečiatky a servisných dopytov hneď po prihlásení používateľa */
+if (db && !isPublicQrMode()) {
+  db.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) {
+      loggedUser = session.user;
+      setTimeout(() => {
+        syncPrivateStampFromSupabase();
+        fetchServiceLeadsCount();
+      }, 400);
+    }
+  });
+  setTimeout(() => {
+    if (loggedUser) {
+      syncPrivateStampFromSupabase();
+      fetchServiceLeadsCount();
+    }
+  }, 900);
+}
+
+/* ============================================================================
+   2. PRÍLOHY K ROZVÁDZAČU V QR PASE (PDF REVÍZNA SPRÁVA OPaOS / FOTKA SKRINE)
+============================================================================ */
+function ensureAttachmentsArray(proj) {
+  ensurePassportFields(proj);
+  if (!Array.isArray(proj.passport.attachments)) proj.passport.attachments = [];
+  return proj.passport.attachments;
+}
+
+function triggerPassportFileSelect() {
+  if (!db || !loggedUser) {
+    alert('Pre nahratie PDF / foto prílohy do cloudu sa najprv prihlás do Supabase.');
+    return;
+  }
+  document.getElementById('hcPassportFileInput')?.click();
+}
+
+async function handlePassportAttachmentUpload(ev) {
+  const file = ev.target.files?.[0];
+  if (!file || !db || !loggedUser) return;
+  if (file.size > 15 * 1024 * 1024) {
+    alert('Maximálna veľkosť prílohy je 15 MB.');
+    return;
+  }
+
+  const labelDefault = file.name.toLowerCase().endsWith('.pdf')
+    ? 'Východisková správa OPaOS (PDF)'
+    : 'Fotodokumentácia rozvádzača';
+  const customTitle = prompt('Názov prílohy zobrazovaný v QR Digitálnom pase:', labelDefault);
+  if (customTitle === null) return;
+
+  ensurePassportFields(project);
+  const safeExt = (file.name.split('.').pop() || 'pdf').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+  const storagePath = `${project.passport.slug}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${safeExt}`;
+
+  const { error: upErr } = await db.storage.from('passport-files').upload(storagePath, file, {
+    cacheControl: '3600',
+    upsert: true,
+    contentType: file.type || 'application/octet-stream'
+  });
+
+  if (upErr) {
+    alert('Chyba nahrávania prílohy (uisti sa, že si spustil SQL príkaz pre bucket passport-files): ' + upErr.message);
+    return;
+  }
+
+  const { data: pubUrlObj } = db.storage.from('passport-files').getPublicUrl(storagePath);
+  const atts = ensureAttachmentsArray(project);
+  atts.push({
+    id: 'att_' + Date.now(),
+    title: customTitle.trim() || file.name,
+    fileName: file.name,
+    path: storagePath,
+    url: pubUrlObj?.publicUrl || '',
+    uploadedAt: new Date().toLocaleDateString('sk-SK')
+  });
+
+  saveLocal();
+  await publishQrPassportToSupabase(true);
+  renderCanvas();
+  alert('✔ Príloha bola nahraná a okamžite pripojená do QR Digitálneho pasu!');
+}
+
+async function removePassportAttachment(attId) {
+  if (!confirm('Odstrániť túto prílohu z QR Digitálneho pasu?')) return;
+  const atts = ensureAttachmentsArray(project);
+  const target = atts.find(a => a.id === attId);
+  if (target?.path && db) {
+    try { await db.storage.from('passport-files').remove([target.path]); } catch (_) {}
+  }
+  project.passport.attachments = atts.filter(a => a.id !== attId);
+  saveLocal();
+  if (db && loggedUser) await publishQrPassportToSupabase(true);
+  renderCanvas();
+}
+
+/* Zahrň zoznam nahraných príloh do anonymizovaného balíka pre QR Pas */
+const _origSanitizedM13 = buildSanitizedPublicPayload;
+buildSanitizedPublicPayload = function() {
+  const base = _origSanitizedM13();
+  const atts = ensureAttachmentsArray(project);
+  base.attachments = atts.map(a => ({
+    title: a.title,
+    fileName: a.fileName,
+    url: a.url,
+    uploadedAt: a.uploadedAt
+  }));
+  return base;
+};
+
+/* Vloženie správy príloh priamo na hárok "🏷️ Výr. štítok & CE" (nezobrazuje sa pri tlači na papier!) */
+const _origBuildEuM13 = buildEuDeclarationAndLabelHtml;
+buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
+  let html = _origBuildEuM13(pageNum, totalPages);
+  const atts = ensureAttachmentsArray(project);
+
+  const attListHtml = atts.length
+    ? atts.map(a => `
+        <div class="hc-att-row">
+          <div>
+            <strong>📎 ${esc(a.title)}</strong>
+            <span style="color:#64748b;font-size:9.5px;">(${esc(a.fileName)} • ${esc(a.uploadedAt)})</span>
+          </div>
+          <div style="display:flex;gap:5px;">
+            <a href="${escAttr(a.url)}" target="_blank" class="btn btn-primary" style="padding:2px 7px;font-size:10px;text-decoration:none;">Otvoriť</a>
+            <button class="btn btn-danger" style="padding:2px 6px;font-size:10px;" onclick="removePassportAttachment('${escAttr(a.id)}')">✕</button>
+          </div>
+        </div>
+      `).join('')
+    : `<div style="font-size:10px;color:#64748b;margin-top:3px;">Zatiaľ žiadne prílohy (sem môžeš pripnúť napr. PDF východiskovej revíznej správy OPaOS alebo fotku rozvádzača pred zakrytovaním).</div>`;
+
+  const attPanel = `
+    <div class="no-print-bar" style="margin-top:8px;padding:8px 12px;background:#f1f5f9;border:1.2px dashed #0284c7;border-radius:6px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span style="font-size:11px;font-weight:800;color:#0f172a;">📂 Prílohy v QR Digitálnom pase (PDF správa OPaOS / Termovízia / Foto skrine):</span>
+        <button class="btn btn-primary" style="padding:4px 10px;font-size:11px;" onclick="triggerPassportFileSelect()">+ Pripnúť PDF / Fotku do QR pasu</button>
+      </div>
+      ${attListHtml}
+    </div>
+  `;
+
+  return html.replace('<table class="cover-table" style="margin-top:8px;font-size:10.5px;">', attPanel + '<table class="cover-table" style="margin-top:8px;font-size:10.5px;">');
+};
+
+/* ============================================================================
+   3. SPRÁVA SERVISNÝCH DOPYTOV V EDITORE + TLAČIDLO "OBJEDNAŤ OPaOS / SERVIS" V QR PASE
+============================================================================ */
+async function fetchServiceLeadsCount() {
+  if (!db || !loggedUser) return;
+  try {
+    const { data, error } = await db
+      .from('switchboard_service_requests')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error || !data) return;
+    hcServiceRequestsCache = data;
+    const newCnt = data.filter(r => r.status === 'NEW').length;
+    const badge = document.getElementById('hcQrLeadsCount');
+    if (badge) {
+      badge.textContent = String(newCnt);
+      badge.style.display = newCnt > 0 ? 'inline-block' : 'none';
+    }
+  } catch (_) {}
+}
+
+async function openServiceLeadsModal() {
+  const modal = document.getElementById('hcServiceLeadsModal');
+  const box = document.getElementById('hcServiceLeadsListBox');
+  if (!modal || !box) return;
+  modal.classList.add('open');
+
+  if (!db || !loggedUser) {
+    box.innerHTML = `<div style="color:#fde047;">Pre zobrazenie servisných dopytov sa prihlás do Supabase.</div>`;
+    return;
+  }
+
+  await fetchServiceLeadsCount();
+  if (!hcServiceRequestsCache.length) {
+    box.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;">Zatiaľ žiadne odoslané požiadavky z QR štítkov rozvádzačov.</div>`;
+    return;
+  }
+
+  box.innerHTML = hcServiceRequestsCache.map(r => {
+    const dt = new Date(r.created_at).toLocaleString('sk-SK');
+    const isNew = r.status === 'NEW';
+    return `
+      <div style="background:#0f172a;border:1px solid ${isNew ? '#22c55e' : '#334155'};border-radius:7px;padding:10px;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div>
+            ${isNew ? '<span style="background:#16a34a;color:#fff;font-size:9.5px;font-weight:800;padding:2px 6px;border-radius:4px;margin-right:6px;">NOVÉ</span>' : ''}
+            <strong style="color:#fff;font-size:13px;">${esc(r.request_type)}</strong> — <span style="color:#38bdf8;font-weight:700;">${esc(r.board_name || '')} (S/N: ${esc(r.serial_number || '—')})</span>
+          </div>
+          <span style="font-size:10.5px;color:#94a3b8;">${esc(dt)}</span>
+        </div>
+        <div style="margin-top:5px;font-size:12px;color:#e2e8f0;">
+          👤 Zákazník: <strong>${esc(r.sender_name)}</strong> &nbsp;|&nbsp; 📞 Kontakt: <strong style="color:#fde047;">${esc(r.sender_contact)}</strong>
+        </div>
+        ${r.note ? `<div style="margin-top:4px;font-size:11.5px;color:#cbd5e1;background:#1e293b;padding:5px 8px;border-radius:4px;">Poznámka: ${esc(r.note)}</div>` : ''}
+        <div style="margin-top:6px;display:flex;gap:6px;justify-content:flex-end;">
+          ${isNew ? `<button class="btn btn-success" style="padding:3px 8px;font-size:10.5px;" onclick="markServiceLeadDone('${r.id}')">✔ Označiť ako vybavené</button>` : ''}
+          <button class="btn btn-danger" style="padding:3px 8px;font-size:10.5px;" onclick="deleteServiceLead('${r.id}')">Zmazať</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function markServiceLeadDone(id) {
+  if (!db) return;
+  await db.from('switchboard_service_requests').update({ status: 'DONE' }).eq('id', id);
+  openServiceLeadsModal();
+}
+
+async function deleteServiceLead(id) {
+  if (!db || !confirm('Zmazať túto požiadavku?')) return;
+  await db.from('switchboard_service_requests').delete().eq('id', id);
+  openServiceLeadsModal();
+}
+
+/* Rozšírenie verejnej obrazovky QR Pasu (?pas=...) o Prílohy a Formulár "Objednať servis / OPaOS" */
+window.addEventListener('DOMContentLoaded', () => {
+  const pasSlug = new URLSearchParams(window.location.search).get('pas');
+  if (!pasSlug) return;
+
+  // Počkaj na vykreslenie verejného pasu a pripoj sekciu Príloh + Servisný formulár HelMcore
+  const observer = new MutationObserver(async () => {
+    const container = document.querySelector('.hc-pub-container');
+    if (!container || container.querySelector('#hcPubServiceSection')) return;
+    if (container.textContent.includes('Načítavam Digitálny pas') || container.textContent.includes('nebol nájdený')) return;
+
+    let pubData = null;
+    if (db) {
+      const { data } = await db.rpc('get_public_switchboard_passport', { p_slug: pasSlug });
+      if (data) pubData = data;
+    }
+    if (!pubData && project?.passport?.slug === pasSlug) pubData = buildSanitizedPublicPayload();
+    if (!pubData) return;
+
+    const np = pubData.nameplate || {};
+    const atts = Array.isArray(pubData.attachments) ? pubData.attachments : [];
+
+    const attCardHtml = atts.length > 0 ? `
+      <div class="hc-pub-card">
+        <div class="section-title"><span>5. Priložené dokumenty a správy OPaOS na stiahnutie</span></div>
+        <div style="display:grid;gap:8px;">
+          ${atts.map(a => `
+            <div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;border:1px solid #334155;padding:10px 12px;border-radius:7px;gap:10px;flex-wrap:wrap;">
+              <div>
+                <div style="font-weight:800;font-size:13px;color:#f8fafc;">📄 ${esc(a.title)}</div>
+                <div style="font-size:11px;color:#94a3b8;">Súbor: ${esc(a.fileName || '')} • Pridané: ${esc(a.uploadedAt || '')}</div>
+              </div>
+              <a href="${escAttr(a.url)}" target="_blank" rel="noopener" class="hc-pub-btn-cta" style="background:#0284c7;">⬇ Otvoriť / Stiahnuť</a>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const srvCardHtml = `
+      <div id="hcPubServiceSection" class="hc-pub-card" style="border-color:#22c55e;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+          <div>
+            <div style="font-size:15px;font-weight:900;color:#86efac;">🛠️ Potrebujete periodickú revíziu (OPaOS), úpravu alebo servis tohto rozvádzača?</div>
+            <div style="font-size:12px;color:#cbd5e1;">Požiadavka sa odošle priamo výrobcovi <strong>HelMcore s. r. o. Košice</strong> aj s výrobným číslom <strong>${esc(np.serialNo || '')}</strong>.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="tel:+421919261298" class="hc-pub-btn-cta">📞 Zavolať 0919 261 298</a>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(200px, 1fr));gap:8px;margin-top:8px;">
+          <input id="pubSrvName" type="text" placeholder="Vaše meno / Firma *" style="padding:9px 10px;border-radius:6px;background:#0f172a;color:#fff;border:1px solid #475569;font-size:12.5px;" />
+          <input id="pubSrvContact" type="text" placeholder="Telefón alebo e-mail *" style="padding:9px 10px;border-radius:6px;background:#0f172a;color:#fff;border:1px solid #475569;font-size:12.5px;" />
+          <select id="pubSrvType" style="padding:9px 10px;border-radius:6px;background:#0f172a;color:#fff;border:1px solid #475569;font-size:12.5px;">
+            <option value="Periodická revízia (OPaOS)">📅 Objednať periodickú revíziu (OPaOS)</option>
+            <option value="Rozšírenie / doplnenie rozvádzača">⚡ Doplnenie okruhu / FVE / Wallbox</option>
+            <option value="Porucha / Servisný výjazd">🚨 Nahlásiť poruchu / Servis</option>
+          </select>
+        </div>
+        <textarea id="pubSrvNote" placeholder="Stručný popis požiadavky (nepovinné)..." style="width:100%;height:58px;margin-top:8px;padding:8px 10px;border-radius:6px;background:#0f172a;color:#fff;border:1px solid #475569;font-size:12.5px;"></textarea>
+        <div style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span id="pubSrvMsg" style="font-size:12px;color:#86efac;font-weight:700;"></span>
+          <button class="hc-pub-btn-cta" onclick="submitPublicServiceLead('${escAttr(pasSlug)}', '${escAttr(np.typeDesignation || '')}', '${escAttr(np.serialNo || '')}')">📨 Odoslať požiadavku výrobcovi HelMcore</button>
+        </div>
+      </div>
+    `;
+
+    container.insertAdjacentHTML('beforeend', attCardHtml + srvCardHtml);
+  });
+
+  observer.observe(document.body, { childList: true, subtree: true });
+});
+
+window.submitPublicServiceLead = async function(slug, boardType, serialNo) {
+  const name = (document.getElementById('pubSrvName')?.value || '').trim();
+  const contact = (document.getElementById('pubSrvContact')?.value || '').trim();
+  const reqType = document.getElementById('pubSrvType')?.value || 'Servis / OPaOS';
+  const note = (document.getElementById('pubSrvNote')?.value || '').trim();
+  const msgEl = document.getElementById('pubSrvMsg');
+
+  if (!name || !contact) {
+    alert('Vyplňte prosím svoje meno a telefónny alebo e-mailový kontakt.');
+    return;
+  }
+  if (!db) {
+    alert('Databázové spojenie nie je dostupné, zavolajte prosím na 0919 261 298.');
+    return;
+  }
+
+  const { error } = await db.from('switchboard_service_requests').insert({
+    slug,
+    board_name: boardType,
+    serial_number: serialNo,
+    sender_name: name,
+    sender_contact: contact,
+    request_type: reqType,
+    note
+  });
+
+  if (error) {
+    alert('Požiadavku sa nepodarilo odoslať, kontaktujte nás prosím na 0919 261 298.');
+    return;
+  }
+
+  if (msgEl) msgEl.textContent = '✔ Požiadavka bola prijatá spoločnosťou HelMcore s. r. o. Čoskoro vás budeme kontaktovať.';
+  document.getElementById('pubSrvName').value = '';
+  document.getElementById('pubSrvContact').value = '';
+  document.getElementById('pubSrvNote').value = '';
+};
 </script>
 </body>
 </html>
