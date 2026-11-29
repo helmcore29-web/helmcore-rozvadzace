@@ -5214,6 +5214,549 @@ buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
   );
   return html;
 };
+/* ============================================================================
+   11. MODUL (BOD 2 + BOD 3): ŠTÍTKY NAD PRÍSTROJE 17,5 mm (1:1) + LEGENDA DVERÍ
+       + AUTOMATICKÉ VYVÁŽENIE FÁZ L1/L2/L3 + KONTROLA PREŤAŽENIA CHRÁNIČOV RCD
+============================================================================ */
+(function initModule11Styles() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-strip-wrap {
+      display:flex; flex-wrap:wrap; row-gap:4mm; column-gap:0;
+      background:#ffffff; padding:2mm 0; align-items:stretch;
+    }
+    .hc-mod-lbl {
+      height:13mm; border:0.3mm solid #0f172a; box-sizing:border-box;
+      display:flex; flex-direction:column; justify-content:space-between;
+      text-align:center; overflow:hidden; background:#ffffff; color:#000000;
+      page-break-inside:avoid;
+    }
+    .hc-mod-bar { height:2.1mm; width:100%; }
+    .hc-mod-tag { font-size:8.5px; font-weight:900; line-height:1.05; padding-top:0.4mm; }
+    .hc-mod-txt { font-size:6.7px; font-weight:700; line-height:1.08; padding:0 0.8mm; word-break:break-word; }
+    .hc-mod-sub { font-size:6px; font-weight:700; color:#334155; padding-bottom:0.5mm; }
+    .hc-phase-box {
+      background:#0f172a; border:1px solid #334155; border-radius:6px; padding:8px; margin-bottom:10px;
+    }
+    .hc-ph-row { display:grid; grid-template-columns:28px 1fr 56px; gap:6px; align-items:center; font-size:11px; margin-bottom:4px; }
+    .hc-ph-track { height:8px; background:#1e293b; border-radius:4px; overflow:hidden; }
+    .hc-ph-fill { height:100%; border-radius:4px; transition:width 0.2s; }
+    @media print {
+      body.hc-a4-labels-mode .topbar,
+      body.hc-a4-labels-mode .sheets-bar,
+      body.hc-a4-labels-mode .left-panel,
+      body.hc-a4-labels-mode .right-panel,
+      body.hc-a4-labels-mode .mobile-nav,
+      body.hc-a4-labels-mode .no-print-bar { display:none !important; }
+      body.hc-a4-labels-mode .a3-page.cover-page {
+        width:190mm !important; max-width:190mm !important; height:auto !important; min-height:0 !important;
+        border:none !important; box-shadow:none !important; padding:0 !important; margin:0 auto !important;
+      }
+      body.hc-a4-labels-mode .hc-page-break { page-break-before:always !important; margin-top:0 !important; }
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+/* Výpočet zaťaženia fáz L1, L2, L3 a normová kontrola preťaženia chráničov RCD */
+function analyzePhasesAndRcdProtection(proj) {
+  const s = proj.supply || {};
+  const is1F = s.phaseSystem === '1F_230';
+  const ks = Math.min(1, Math.max(0.2, Number(proj.thermal?.simultaneityKs) || 0.7));
+  const allSheets = proj.sheets || [];
+  const allItems = allSheets.flatMap(sh => sh.items || []);
+
+  const inSw = allItems.find(x => x.isIncoming);
+  const upstreamInA = (inSw && Number(inSw.current) > 0)
+    ? Math.min(Number(s.inCurrentA) || Number(inSw.current), Number(inSw.current))
+    : (Number(s.inCurrentA) || 40);
+
+  const rawSum = { L1: 0, L2: 0, L3: 0 };
+  allSheets.forEach(sh => {
+    (sh.items || []).forEach(it => {
+      if (it.isIncoming || ['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind)) return;
+      // Ak ide o vnútorný medziprvok v reťazci (napr. istič FA4 -> stýkač -KM5), rátaj prúd iba na ističi, nie duplicitne na stýkači!
+      if (it.parentFeederId && ['CONTACTOR_ONLY', 'METER_ONLY', 'THERMAL_ONLY'].includes(it.kind)) return;
+      const cur = Number(it.current) || 0;
+      if (cur <= 0) return;
+      const phs = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : ['L1']);
+      phs.forEach(p => { if (rawSum[p] !== undefined) rawSum[p] += cur; });
+    });
+  });
+
+  const effLoad = {
+    L1: +(rawSum.L1 * ks).toFixed(1),
+    L2: +(rawSum.L2 * ks).toFixed(1),
+    L3: +(rawSum.L3 * ks).toFixed(1)
+  };
+
+  let imbalancePct = 0;
+  if (!is1F) {
+    const vals = [rawSum.L1, rawSum.L2, rawSum.L3];
+    const maxV = Math.max(...vals, 0.1);
+    const minV = Math.min(...vals);
+    imbalancePct = Math.round(((maxV - minV) / maxV) * 100);
+  }
+
+  // Kontrola preťaženia prúdových chráničov RCD podľa STN EN 61439 / STN 33 2000-5-53
+  const rcdChecks = [];
+  allSheets.forEach(sh => {
+    const rcds = (sh.items || []).filter(x => x.kind === 'RCD');
+    rcds.forEach(rcd => {
+      const rcdIn = Number(rcd.current) || 40;
+      const children = (sh.items || []).filter(ch =>
+        ch.parentRcdId === rcd.id &&
+        !ch.parentFeederId &&
+        ['MCB', 'RCBO', 'MPCB', 'PSU_24V'].includes(ch.kind)
+      );
+      const sumPerPhase = { L1: 0, L2: 0, L3: 0 };
+      children.forEach(ch => {
+        const cA = Number(ch.current) || 0;
+        const phs = is1F ? ['L1'] : (ch.phases?.length ? ch.phases : ['L1']);
+        phs.forEach(p => { if (sumPerPhase[p] !== undefined) sumPerPhase[p] += cA; });
+      });
+      const maxChildSum = is1F ? sumPerPhase.L1 : Math.max(sumPerPhase.L1, sumPerPhase.L2, sumPerPhase.L3);
+      const designChildLoad = +(maxChildSum * ks).toFixed(1);
+
+      // Chránič je chránený proti preťaženiu, ak:
+      // a) predistenie rozvádzača upstreamInA <= rcdIn, ALEBO
+      // b) súčet ističov za ním na najzaťaženejšej fáze maxChildSum <= rcdIn
+      const protectedUpstream = upstreamInA <= rcdIn;
+      const protectedDownstream = maxChildSum <= rcdIn;
+      const ok = protectedUpstream || protectedDownstream;
+
+      rcdChecks.push({
+        tag: rcd.tag,
+        rcdIn,
+        upstreamInA,
+        maxChildSum: +maxChildSum.toFixed(1),
+        designChildLoad,
+        ok,
+        warnSoft: !protectedUpstream && !protectedDownstream && designChildLoad <= rcdIn
+      });
+    });
+  });
+
+  return { is1F, upstreamInA, ks, rawSum, effLoad, imbalancePct, rcdChecks };
+}
+
+/* Automatické rovnomerné rozloženie všetkých 1-fázových okruhov medzi L1, L2, L3 (Greedy algoritmus od najväčších prúdov) */
+function autoBalancePhasesAllSheets() {
+  if (project.supply.phaseSystem === '1F_230') {
+    alert('Rozvádzač je nastavený ako 1-fázový (230 V). Pre rozloženie L1/L2/L3 prepni napätie na 3-fázovú sústavu.');
+    return;
+  }
+
+  const bucket = { L1: 0, L2: 0, L3: 0 };
+  const singlePhaseRoots = [];
+
+  project.sheets.forEach(sh => {
+    // 1. Najprv pripočítaj pevné 3-fázové (a 2-fázové) spotrebiče
+    sh.items.forEach(it => {
+      if (it.isIncoming || ['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'CTRL_CIRCUIT'].includes(it.kind)) return;
+      if (it.parentFeederId) return;
+      const pNum = countPolesNum(it.poles);
+      if (pNum >= 3 || (it.phases && it.phases.length > 1)) {
+        const cur = Number(it.current) || 0;
+        (it.phases || ['L1', 'L2', 'L3']).forEach(p => { if (bucket[p] !== undefined) bucket[p] += cur; });
+      } else {
+        singlePhaseRoots.push({ sheet: sh, item: it, cur: Number(it.current) || 1 });
+      }
+    });
+  });
+
+  // 2. Zoraď 1-fázové okruhy od najsilnejšieho (napr. 20A, 16A) po najslabší (10A, 6A) a priraď vždy do najmenej zaťaženej fázy
+  singlePhaseRoots.sort((a, b) => b.cur - a.cur);
+  singlePhaseRoots.forEach(entry => {
+    const bestPhase = ['L1', 'L2', 'L3'].reduce((best, p) => (bucket[p] < bucket[best] ? p : best), 'L1');
+    entry.item.phases = [bestPhase];
+    bucket[bestPhase] += entry.cur;
+
+    // Ak je na tento istič zavesený pokračujúci stĺpec (napr. samostatný stýkač -KM alebo elektromer), zjednoť mu fázu!
+    entry.sheet.items.forEach(ch => {
+      if (typeof getChainRootItem === 'function') {
+        const root = getChainRootItem(ch, entry.sheet);
+        if (root && root.id === entry.item.id && ch.id !== entry.item.id) {
+          ch.phases = [bestPhase];
+        }
+      }
+    });
+  });
+
+  // 3. Ovládacie obvody priraď na L1
+  project.sheets.forEach(sh => {
+    sh.items.forEach(it => {
+      if (it.kind === 'CTRL_CIRCUIT' && (!it.phases || !it.phases.length)) it.phases = ['L1'];
+    });
+  });
+
+  saveLocal();
+  renderAll();
+}
+
+/* Pri vložení nového 1-fázového prvku z katalógu mu automaticky vyber najmenej zaťaženú fázu (namiesto stále L1!) */
+const _preMod11Insert = insertNoarkItem;
+insertNoarkItem = function(catId) {
+  if (project.activeTab === 'strips_doc') project.activeTab = project.sheets[0].id;
+  const beforeIds = new Set(project.sheets.flatMap(s => s.items.map(x => x.id)));
+  _preMod11Insert(catId);
+
+  if (project.supply.phaseSystem !== '1F_230') {
+    const sh = getActiveSheet();
+    const added = sh?.items.find(x => !beforeIds.has(x.id));
+    if (added && !added.isIncoming && !added.parentFeederId && !['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY'].includes(added.kind)) {
+      if (countPolesNum(added.poles) < 3 && added.phases.length === 1) {
+        const st = analyzePhasesAndRcdProtection(project);
+        // Odpočítaj práve pridaný prvok z L1 pred výberom najvoľnejšej fázy
+        const adj = {
+          L1: st.rawSum.L1 - (added.phases[0] === 'L1' ? (Number(added.current) || 0) : 0),
+          L2: st.rawSum.L2,
+          L3: st.rawSum.L3
+        };
+        const minPh = ['L1', 'L2', 'L3'].reduce((best, p) => (adj[p] < adj[best] ? p : best), 'L1');
+        added.phases = [minPh];
+        saveLocal();
+        renderAll();
+      }
+    }
+  }
+};
+
+/* Doplnenie živého boxu Vyváženia fáz + Kontroly RCD do pravého panelu Skriňa / Sieť */
+function buildPhaseAndRcdWidgetHtml() {
+  const st = analyzePhasesAndRcdProtection(project);
+  if (st.is1F && st.rcdChecks.length === 0) return '';
+
+  const maxBarRef = Math.max(st.upstreamInA, st.effLoad.L1, st.effLoad.L2, st.effLoad.L3, 10);
+  const barRow = (ph, col) => {
+    const pct = Math.min(100, Math.round((st.effLoad[ph] / maxBarRef) * 100));
+    const over = st.effLoad[ph] > st.upstreamInA;
+    return `
+      <div class="hc-ph-row">
+        <strong style="color:${col};">${ph}</strong>
+        <div class="hc-ph-track"><div class="hc-ph-fill" style="width:${pct}%;background:${over ? '#ef4444' : col};"></div></div>
+        <span style="text-align:right;font-weight:700;color:${over ? '#fca5a5' : '#e2e8f0'};" title="Súčet In = ${st.rawSum[ph]} A × ks ${st.ks}">${st.effLoad[ph]} A</span>
+      </div>
+    `;
+  };
+
+  const rcdAlertsHtml = st.rcdChecks.map(r => {
+    if (r.ok) {
+      return `<div style="font-size:10.5px;color:#86efac;margin-top:3px;">✔ Chránič <strong>${esc(r.tag)} (${r.rcdIn}A)</strong> je chránený proti preťaženiu (predistenie ${r.upstreamInA}A, za ním max. ${r.maxChildSum}A).</div>`;
+    }
+    return `<div style="font-size:10.5px;color:#fca5a5;background:rgba(220,38,38,0.16);border:1px solid #ef4444;border-radius:4px;padding:5px 6px;margin-top:4px;">
+      ⚠ <strong>POZOR PREŤAŽENIE ${esc(r.tag)} (${r.rcdIn}A):</strong> Predistenie je <strong>${r.upstreamInA}A</strong> a súčet ističov za ním na fáze je <strong>${r.maxChildSum}A</strong> (výpočtovo ${r.designChildLoad}A)! Použi <strong>${r.upstreamInA >= 63 ? '63A' : 'silnejší'} chránič</strong> alebo predistenie ≤ ${r.rcdIn}A.
+    </div>`;
+  }).join('');
+
+  return `
+    <div id="hcPhaseBalanceWidget" class="hc-phase-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">
+        <span style="font-size:11px;font-weight:800;color:#38bdf8;">⚖️ ZAŤAŽENIE FÁZ (súčasnosť ks=${st.ks})</span>
+        ${!st.is1F ? `<button class="btn btn-primary" style="padding:3px 7px;font-size:10.5px;" onclick="autoBalancePhasesAllSheets()">⚖️ Rozložiť L1-L2-L3</button>` : ''}
+      </div>
+      ${!st.is1F ? `
+        ${barRow('L1', '#94a3b8')}
+        ${barRow('L2', '#d97706')}
+        ${barRow('L3', '#38bdf8')}
+        <div style="font-size:10px;color:${st.imbalancePct <= 20 ? '#86efac' : '#fde047'};margin-top:2px;">
+          Nesymetria fáz: <strong>${st.imbalancePct}%</strong> • Hlavný prívod InA = <strong>${st.upstreamInA} A</strong>
+        </div>
+      ` : ''}
+      ${rcdAlertsHtml}
+    </div>
+  `;
+}
+
+const _origRenderSupplyM11 = renderSupplyPanel;
+renderSupplyPanel = function() {
+  _origRenderSupplyM11();
+  const box = document.getElementById('rightTabSupply');
+  if (box && !document.getElementById('hcPhaseBalanceWidget')) {
+    box.insertAdjacentHTML('afterbegin', buildPhaseAndRcdWidgetHtml());
+  }
+};
+
+const _origUpdReserveM11 = updateReserveBarOnly;
+updateReserveBarOnly = function() {
+  _origUpdReserveM11();
+  const w = document.getElementById('hcPhaseBalanceWidget');
+  if (w) w.outerHTML = buildPhaseAndRcdWidgetHtml();
+};
+
+/* ============================================================================
+   BOD 2: GENERÁTOR PÁSIKOV ŠTÍTKOV 17,5 mm (MIERKA 1:1) + LEGENDA OKRUHOV NA DVIERKA
+============================================================================ */
+function printDoorLegendAndStripsA4() {
+  const pageOverride = document.createElement('style');
+  pageOverride.textContent = `@media print { @page { size: A4 portrait; margin: 10mm; } }`;
+  document.head.appendChild(pageOverride);
+  document.body.classList.add('hc-a4-labels-mode');
+  setTimeout(() => {
+    window.print();
+    document.body.classList.remove('hc-a4-labels-mode');
+    pageOverride.remove();
+  }, 200);
+}
+
+/* Rozdelí osadené prístroje rozvádzača do jednotlivých modulových polí 17,5 mm (presne vrátane 2. a 3. prvku v ceste!) */
+function expandPhysicalDinDevices(proj) {
+  const list = [];
+  const is1F = proj.supply?.phaseSystem === '1F_230';
+
+  (proj.sheets || []).forEach(sh => {
+    (sh.items || []).forEach(it => {
+      if (it.kind === 'PEN_SPLIT' || it.kind === 'EARTH_ONLY') return;
+
+      const slots = getItemSlots(it);
+      const pNum = countPolesNum(it.poles);
+      const is3 = pNum >= 3;
+      const s2Te = (slots.slot2 && CHAIN_BLOCKS[slots.slot2]) ? (is3 ? CHAIN_BLOCKS[slots.slot2].te3 : CHAIN_BLOCKS[slots.slot2].te1) : 0;
+      const s3Te = (slots.slot3 && CHAIN_BLOCKS[slots.slot3]) ? (is3 ? CHAIN_BLOCKS[slots.slot3].te3 : CHAIN_BLOCKS[slots.slot3].te1) : 0;
+      const mainTe = Math.max(1, calcItemTe(it) - s2Te - s3Te);
+
+      let barColor = '#0f172a';
+      if (it.isIncoming) barColor = '#dc2626';
+      else if (it.kind === 'RCD') barColor = '#059669';
+      else if (it.kind === 'SPD') barColor = '#eab308';
+      else if (!is1F && it.phases?.length === 1) {
+        barColor = it.phases[0] === 'L2' ? '#b45309' : (it.phases[0] === 'L3' ? '#0284c7' : '#0f172a');
+      }
+
+      const rcdParent = it.parentRcdId ? sh.items.find(r => r.id === it.parentRcdId) : null;
+      const phaseTxt = is1F ? 'L' : (it.phases?.join(',') || 'L1');
+
+      list.push({
+        tag: it.tag,
+        te: mainTe,
+        barColor,
+        shortName: it.circuit || '',
+        subInfo: formatRatingShort(it),
+        phaseTxt: it.kind === 'RCD' ? (is1F ? '1F' : '3F') : phaseTxt,
+        cable: it.cable || '',
+        room: it.room || '',
+        rcdTag: rcdParent ? rcdParent.tag : (it.kind === 'RCBO' ? 'RCBO' : '—'),
+        model: autoModelByBrand(it)
+      });
+
+      // Ak má stĺpec pod sebou v sérii Elektromer kWh alebo Stýkač -KM, vytvor aj preň samostatný štítok v presnej šírke TE!
+      if (s2Te > 0) {
+        list.push({
+          tag: slots.slot2Tag || (slots.slot2 === 'METER' ? 'kWh' : '-KM'),
+          te: s2Te,
+          barColor: '#0284c7',
+          shortName: it.circuit || '',
+          subInfo: slots.slot2 === 'METER' ? 'Elektromer' : 'Spínanie',
+          phaseTxt,
+          cable: 'prepoj CYA',
+          room: `k okruhu ${it.tag}`,
+          rcdTag: rcdParent ? rcdParent.tag : '—',
+          model: CHAIN_BLOCKS[slots.slot2]?.label.replace(/^[^\s]+\s/, '') || slots.slot2
+        });
+      }
+      if (s3Te > 0) {
+        list.push({
+          tag: slots.slot3Tag || (slots.slot3 === 'METER' ? 'kWh' : '-KM'),
+          te: s3Te,
+          barColor: '#0284c7',
+          shortName: it.circuit || '',
+          subInfo: slots.slot3 === 'METER' ? 'Elektromer' : 'Spínanie',
+          phaseTxt,
+          cable: 'prepoj CYA',
+          room: `k okruhu ${it.tag}`,
+          rcdTag: rcdParent ? rcdParent.tag : '—',
+          model: CHAIN_BLOCKS[slots.slot3]?.label.replace(/^[^\s]+\s/, '') || slots.slot3
+        });
+      }
+    });
+  });
+  return list;
+}
+
+function buildLabelsAndDoorLegendHtml(pageNum, totalPages) {
+  ensurePassportFields(project);
+  const np = computeLiveNameplateData(project);
+  const dinDevs = expandPhysicalDinDevices(project);
+
+  // Rozdelenie pásikov po radoch DIN lišty (štandardne 12 modulov = 210 mm, na A4 portrait čistá šírka 10M = 175 mm alebo 12M po rozstrihnutí)
+  const rowCap = Number(project.supply.boardModules) % 18 === 0 ? 18 : 12;
+  const rows = [];
+  let curRow = [], curTe = 0;
+  dinDevs.forEach(d => {
+    if (curTe + d.te > Math.min(10, rowCap) && curRow.length > 0) {
+      rows.push(curRow);
+      curRow = [];
+      curTe = 0;
+    }
+    curRow.push(d);
+    curTe += d.te;
+  });
+  if (curRow.length > 0) rows.push(curRow);
+
+  const stripsHtml = rows.map((r, rIdx) => `
+    <div style="margin-bottom:4mm;">
+      <div style="font-size:8.5px;font-weight:700;color:#475569;margin-bottom:1mm;">✂ Pásik štítkov č. ${rIdx + 1} (mierka 1:1 — 1 modul = 17,5 mm, pri tlači nastav Mierku 100 % / Skutočná veľkosť):</div>
+      <div class="hc-strip-wrap" style="padding:0;">
+        ${r.map(d => {
+          const widthMm = +(d.te * 17.5).toFixed(1);
+          const maxChars = d.te === 1 ? 11 : (d.te === 2 ? 22 : 34);
+          return `
+            <div class="hc-mod-lbl" style="width:${widthMm}mm;">
+              <div class="hc-mod-bar" style="background:${d.barColor};"></div>
+              <div class="hc-mod-tag">${esc(d.tag)}</div>
+              <div class="hc-mod-txt">${esc(trunc(d.shortName, maxChars))}</div>
+              <div class="hc-mod-sub">${esc(trunc(d.subInfo.split(' ')[0], d.te * 8))}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  const legendRowsHtml = dinDevs.map((d, i) => `
+    <tr>
+      <td style="text-align:center;font-weight:900;width:54px;">${esc(d.tag)}</td>
+      <td><strong>${esc(d.shortName)}</strong></td>
+      <td>${esc(d.room)}</td>
+      <td style="font-size:9.2px;">${esc(d.subInfo)}</td>
+      <td style="text-align:center;font-weight:700;">${esc(d.phaseTxt)}</td>
+      <td style="text-align:center;color:#047857;font-weight:700;">${esc(d.rcdTag)}</td>
+      <td style="font-size:9.2px;">${esc(d.cable)}</td>
+    </tr>
+  `).join('');
+
+  return `
+    <div class="a3-page cover-page">
+      <div class="cover-inner">
+        <div>
+          <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:8px 12px;border-radius:6px;margin-bottom:10px;">
+            <div style="font-size:11.5px;color:#bae6fd;">
+              🏷️ <strong>Samolepiace pásiky nad prístroje (1 modul = presne 17,5 mm) + Legenda rozvádzača na vnútornú stranu dvierok</strong>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="autoBalancePhasesAllSheets()">⚖️ Rozložiť fázy L1-L2-L3</button>
+              <button class="btn btn-success" onclick="printDoorLegendAndStripsA4()">🖨️ Tlačiť pásiky 17,5 mm + Legendu (A4 1:1)</button>
+            </div>
+          </div>
+
+          <!-- ČASŤ A: VYSTRIHOVACIE PÁSIKY 17,5 mm -->
+          <div style="border-bottom:1.8px solid #0f172a;padding-bottom:5px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:15px;font-weight:900;">ŠTÍTKY PRÍSTROJOV NA DIN LIŠTU (MIERKA 1:1 — MODUL 17,5 mm)</div>
+              <div style="font-size:10px;color:#475569;">Rozvádzač: <strong>${esc(project.meta.boardName)}</strong> (${esc(np.serialNo)}) • Farebný kód: Čierna=L1, Hnedá/Oranž.=L2, Modrá=L3, Zelená=RCD, Žltá=SPD</div>
+            </div>
+            <div style="font-size:11px;font-weight:800;">List ${String(pageNum).padStart(2,'0')} / ${String(totalPages).padStart(2,'0')}</div>
+          </div>
+
+          ${stripsHtml || `<div style="padding:14px;background:#f8fafc;border:1px dashed #94a3b8;font-size:11px;color:#475569;">Zatiaľ nie sú v schéme osadené žiadne prístroje.</div>`}
+
+          <!-- ČASŤ B: TABUĽKA OKRUHOV (LEGENDA) NA VNÚTORNÚ STRANU DVIEROK ROZVÁDZAČA -->
+          <div class="hc-page-break" style="margin-top:12px;border:2px solid #0f172a;border-radius:5px;padding:10px;background:#ffffff;">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:6px;gap:10px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <img src="${LOGO_DATA_URL}" alt="HelMcore" style="width:42px;height:42px;object-fit:contain;background:#0b1120;padding:3px;border-radius:4px;" onerror="this.style.display='none'" />
+                <div>
+                  <div style="font-size:15px;font-weight:900;">POPIS OKRUHOV ROZVÁDZAČA — ${esc(project.meta.boardName)}</div>
+                  <div style="font-size:10px;color:#334155;">
+                    Sústava: <strong>${esc(np.earthing)}</strong> • Napätie: <strong>${esc(np.unText)}</strong> • Prívod: <strong>InA = ${np.inA} A (${esc(project.supply.incomingCable)})</strong> • Skriňa: <strong>${esc(np.ip)}</strong>
+                  </div>
+                  <div style="font-size:9.5px;color:#0369a1;font-weight:800;">
+                    Zhotoviteľ &amp; Servis: HelMcore s. r. o. Košice • Tel.: 0919 261 298 • www.helmcore.sk • Ďalšia OPaOS do: ${esc(np.nextOpaosDate)}
+                  </div>
+                </div>
+              </div>
+              <div style="width:66px;text-align:center;">
+                <div style="width:56px;margin:0 auto;">${makeQrSvgMarkup(np.qrUrl)}</div>
+                <div style="font-size:6.8px;font-weight:800;">SCHÉMA &amp; PAS</div>
+              </div>
+            </div>
+
+            <table class="cover-table" style="margin-top:6px;font-size:9.6px;">
+              <thead>
+                <tr>
+                  <th style="width:54px;text-align:center;">Prvok</th>
+                  <th>Názov elektrického okruhu</th>
+                  <th>Miestnosť / Spotrebič</th>
+                  <th style="width:95px;">Istenie / Typ</th>
+                  <th style="width:45px;text-align:center;">Fáza</th>
+                  <th style="width:58px;text-align:center;">Chránič</th>
+                  <th style="width:92px;">Kábel</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${legendRowsHtml || `<tr><td colspan="7" style="text-align:center;color:#64748b;">Žiadne okruhy v rozvádzači.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* Prepojenie záložiek a vykresľovania s novým hárkom Štítky 17,5mm & Legenda dverí */
+renderSheetTabs = function() {
+  const total = 7 + project.sheets.length;
+  let html = `<button class="sheet-tab ${project.activeTab === 'cover' ? 'active' : ''}" onclick="selectTab('cover')">01/${String(total).padStart(2,'0')} • Sprievodný list</button>`;
+  project.sheets.forEach((s, idx) => {
+    const p = idx + 2;
+    html += `<button class="sheet-tab ${project.activeTab === s.id ? 'active' : ''}" onclick="selectTab('${s.id}')">${String(p).padStart(2,'0')}/${String(total).padStart(2,'0')} • ${esc(s.title)} [${esc(s.earthing || 'TN-S')}]</button>`;
+  });
+  const thP = 2 + project.sheets.length;
+  const rtStart = 3 + project.sheets.length;
+  const rtEnd = 5 + project.sheets.length;
+  const euP = 6 + project.sheets.length;
+  html += `<button class="sheet-tab ${project.activeTab === 'thermal_doc' ? 'active' : ''}" onclick="selectTab('thermal_doc')">${String(thP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🔥 Oteplenie</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'routine_doc' ? 'active' : ''}" onclick="selectTab('routine_doc')">${String(rtStart).padStart(2,'0')}–${String(rtEnd).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🧪 Kusová skúška (1–9)</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'eu_label_doc' ? 'active' : ''}" onclick="selectTab('eu_label_doc')">${String(euP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🏷️ Výr. štítok &amp; CE</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'strips_doc' ? 'active' : ''}" onclick="selectTab('strips_doc')">${String(total).padStart(2,'0')}/${String(total).padStart(2,'0')} • ✂️ Štítky 17,5mm &amp; Legenda</button>`;
+  document.getElementById('sheetTabsContainer').innerHTML = html;
+};
+
+const _origSidebarM11 = renderSidebarList;
+renderSidebarList = function() {
+  if (project.activeTab === 'strips_doc') {
+    document.getElementById('sheetColCount').textContent = '';
+    document.getElementById('elementsListBox').innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">Pásiky 17,5 mm a tabuľka okruhov na dvierka sa generujú automaticky zo všetkých listov schémy. Pri tlači v prehliadači nastav <strong>Mierka: 100 % (Skutočná veľkosť)</strong>.</div>`;
+    return;
+  }
+  _origSidebarM11();
+};
+
+renderCanvas = function() {
+  const stage = document.getElementById('canvasStage');
+  const totalPages = 7 + project.sheets.length;
+  const thP = 2 + project.sheets.length;
+  const rtStart = 3 + project.sheets.length;
+  const euP = 6 + project.sheets.length;
+
+  if (printModeAll) {
+    let html = buildCoverPageHtml(totalPages);
+    project.sheets.forEach((sh, idx) => { html += `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(sh, idx, totalPages)}</div>`; });
+    html += buildThermalDocHtml(thP, totalPages);
+    html += buildRoutineTestDocHtml(rtStart, totalPages);
+    html += buildEuDeclarationAndLabelHtml(euP, totalPages);
+    html += buildLabelsAndDoorLegendHtml(totalPages, totalPages);
+    stage.innerHTML = html;
+    return;
+  }
+
+  if (project.activeTab === 'cover') stage.innerHTML = buildCoverPageHtml(totalPages);
+  else if (project.activeTab === 'thermal_doc') stage.innerHTML = buildThermalDocHtml(thP, totalPages);
+  else if (project.activeTab === 'routine_doc') stage.innerHTML = buildRoutineTestDocHtml(rtStart, totalPages);
+  else if (project.activeTab === 'eu_label_doc') stage.innerHTML = buildEuDeclarationAndLabelHtml(euP, totalPages);
+  else if (project.activeTab === 'strips_doc') stage.innerHTML = buildLabelsAndDoorLegendHtml(totalPages, totalPages);
+  else {
+    const idx = Math.max(0, project.sheets.findIndex(s => s.id === project.activeTab));
+    stage.innerHTML = `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(project.sheets[idx], idx, totalPages)}</div>`;
+    applyZoomToPages();
+  }
+};
+
+// Ak je už pracovná plocha otvorená, ihneď prekresli záložky aj pravý panel
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  renderAll();
+}
 </script>
 </body>
 </html>
