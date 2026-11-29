@@ -5757,6 +5757,1231 @@ renderCanvas = function() {
 if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   renderAll();
 }
+/* ============================================================================
+   12. MODUL (BOD 4 + BOD 5): EPLAN KRÍŽOVÉ ODKAZY (/List.Stĺpec) + FVE PRVKY
+       (PREPÍNAČ 1-0-2, POISTKY gPV 10x38) + DUPLIKOVANIE STĹPCA & ŠABLÓNY
+       + CENOVÁ KALKULÁCIA A PONUKA VÝROBY ROZVÁDZAČA (€ + DPH)
+============================================================================ */
+(function initModule12Setup() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-quote-tab { border-color:#f59e0b !important; color:#fde68a !important; }
+    .hc-quote-tab.active { background:#d97706 !important; color:#ffffff !important; border-color:#fbbf24 !important; }
+    .hc-price-inp {
+      width:68px; padding:3px 5px; background:#0f172a; color:#fde047; border:1px solid #475569;
+      border-radius:4px; font-size:11px; font-weight:700; text-align:right;
+    }
+    .hc-tpl-overlay {
+      position:fixed; inset:0; background:rgba(2,6,23,0.78); z-index:1500;
+      display:none; align-items:center; justify-content:center; padding:14px;
+    }
+    .hc-tpl-overlay.open { display:flex; }
+    .hc-tpl-box {
+      background:#1e293b; border:1px solid #475569; border-radius:10px; width:100%;
+      max-width:620px; max-height:86vh; overflow-y:auto; padding:16px; color:#f8fafc;
+    }
+    @media print {
+      body.hc-a4-quote-mode .topbar,
+      body.hc-a4-quote-mode .sheets-bar,
+      body.hc-a4-quote-mode .left-panel,
+      body.hc-a4-quote-mode .right-panel,
+      body.hc-a4-quote-mode .mobile-nav,
+      body.hc-a4-quote-mode .no-print-bar { display:none !important; }
+      body.hc-a4-quote-mode .a3-page.cover-page {
+        width:190mm !important; max-width:190mm !important; height:auto !important; min-height:0 !important;
+        border:none !important; box-shadow:none !important; padding:0 !important; margin:0 auto !important;
+      }
+    }
+  `;
+  document.head.appendChild(st);
+
+  // 1. Registrácia FVE a záložných prvkov do katalógu a reťazenia
+  if (!POWER_CHAINABLE_KINDS.includes('CHANGEOVER_102')) POWER_CHAINABLE_KINDS.push('CHANGEOVER_102');
+  if (!POWER_CHAINABLE_KINDS.includes('FUSE_GPV')) POWER_CHAINABLE_KINDS.push('FUSE_GPV');
+
+  const fveCatalogAdditions = [
+    {
+      catId: 'SW-102-BACKUP', defBrand: 'HAGER', group: 'FVE', kind: 'CHANGEOVER_102',
+      title: '🔄 Prepínač sietí 1–0–2 (SIEŤ / 0 / ZÁLOHA FVE Back-up)',
+      desc: '4P (3F+N) alebo 2P • 25A, 40A, 63A, 100A • ručné prepínanie Sieť ↔ Striedač/Gen.',
+      polesOpts: ['4P', '2P', '3P', '1P'], currents: [25, 32, 40, 63, 80, 100],
+      defPoles: '4P', defI: 40, tePerPole: 1, pvPerPoleBase: 0.45, pvFactor: 0.02
+    },
+    {
+      catId: 'FUSE-GPV-DC', defBrand: 'NOARK', group: 'FVE', kind: 'FUSE_GPV',
+      title: '☀️ FVE Poistkový odpínač gPV 10×38 (1000V / 1500V DC string)',
+      desc: '2P (+ / -) alebo 1P • valcové poistky gPV 10A–32A pre fotovoltické panely',
+      polesOpts: ['2P (+ / - DC)', '1P (+ DC)'], currents: [10, 12, 15, 16, 20, 25, 32],
+      defPoles: '2P (+ / - DC)', defI: 16, tePerPole: 1, pvPerPoleBase: 1.15, pvFactor: 0.03
+    },
+    {
+      catId: 'SPD-PV-T12-FVE', defBrand: 'KIWA', group: 'FVE', kind: 'SPD',
+      title: '☀️ FVE DC Prepäťová ochrana T1+T2 (1000V DC, + / - / PE)',
+      desc: '3P DC zvodič bleskových a prepäťových prúdov pre FVE string',
+      polesOpts: ['3P', '2P'], defSpdType: 'PV DC T1+T2', defSpdSys: 'DC (+/-/PE)',
+      defSpdVolt: '1000V DC', defSpdImp: 'Iimp=12,5kA / Up≤3,8kV', defPoles: '3P', defI: 0, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0
+    },
+    {
+      catId: 'MCB-FVE-INV', defBrand: 'NOARK', group: 'FVE', kind: 'MCB',
+      title: '☀️ Istič pre FVE striedač / Back-up vetvu (10 kA)',
+      desc: '3P, 3P+N, 4P • B, C • 16A–63A • 10kA (AC strana striedača Deye / GoodWe)',
+      polesOpts: ['3P', '4P', '3P+N', '1P', '2P'], currents: [16, 20, 25, 32, 40, 50, 63],
+      curves: ['B', 'C'], icn: '10kA', defPoles: '3P', defI: 25, defCurve: 'B', tePerPole: 1, pvPerPoleBase: 0.50, pvFactor: 0.034
+    }
+  ];
+
+  fveCatalogAdditions.forEach(add => {
+    if (!BASE_CATALOG.some(x => x.catId === add.catId)) BASE_CATALOG.push(add);
+  });
+
+  function injectUiControls() {
+    // Pridaj filter FVE do roletky kategórií
+    const cf = document.getElementById('catFilter');
+    if (cf && !cf.querySelector('option[value="FVE"]')) {
+      const opt = document.createElement('option');
+      opt.value = 'FVE';
+      opt.textContent = '☀️ Fotovoltika & Záloha (1-0-2 / gPV)';
+      cf.appendChild(opt);
+    }
+
+    // Pridaj tlačidlo Šablóny do hornej lišty vedľa "Nový čistý"
+    const btnClean = document.getElementById('btnNewClean');
+    if (btnClean && !document.getElementById('btnTemplatesModal')) {
+      const btn = document.createElement('button');
+      btn.id = 'btnTemplatesModal';
+      btn.className = 'btn';
+      btn.style.borderColor = '#38bdf8';
+      btn.style.color = '#bae6fd';
+      btn.innerHTML = '⚡ Šablóny';
+      btn.onclick = openTemplatesModal;
+      btnClean.insertAdjacentElement('afterend', btn);
+    }
+
+    // Modálne okno pre šablóny rozvádzačov
+    if (!document.getElementById('hcTemplatesModal')) {
+      const modal = document.createElement('div');
+      modal.id = 'hcTemplatesModal';
+      modal.className = 'hc-tpl-overlay';
+      modal.innerHTML = `
+        <div class="hc-tpl-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:10px;">
+            <div style="font-size:15px;font-weight:800;color:#38bdf8;">⚡ Rýchle šablóny a makrá rozvádzačov</div>
+            <button class="btn btn-danger" onclick="closeTemplatesModal()">✕ Zavrieť</button>
+          </div>
+          <div style="background:#0f172a;border:1px solid #334155;border-radius:6px;padding:10px;margin-bottom:12px;">
+            <div style="font-size:11.5px;font-weight:700;margin-bottom:6px;color:#86efac;">💾 Uložiť aktuálne nakreslený rozvádzač ako vlastnú šablónu:</div>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="hcNewTplName" placeholder="napr. 4-izbový RD Štandard / Byt 24M..." style="flex:1;padding:6px 8px;border-radius:5px;background:#1e293b;color:#fff;border:1px solid #475569;font-size:12px;" />
+              <button class="btn btn-success" onclick="saveCurrentBoardAsTemplate()">+ Uložiť šablónu</button>
+            </div>
+          </div>
+          <div id="hcTemplatesListBox"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+    }
+  }
+
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', injectUiControls);
+  else injectUiControls();
+})();
+
+/* ============================================================================
+   1. PODPORA MODELOV, TE, STRÁT A VYKRESLENIA PRE PREPÍNAČ 1-0-2 A POISTKY gPV
+============================================================================ */
+const _origAutoModelM12 = autoModelByBrand;
+autoModelByBrand = function(it) {
+  if (it.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+  const b = (it.brand || 'NOARK').trim();
+  const bUp = b.toUpperCase();
+  const p = String(it.poles || '4P').split(' ')[0];
+  const cur = it.current || 40;
+
+  if (it.kind === 'CHANGEOVER_102') {
+    if (bUp === 'HAGER') return `HAGER ${p === '4P' ? 'SFT440' : 'SFT240'} ${cur}A/${p} (1-0-2)`;
+    if (bUp === 'NOARK') return `NOARK Ex9BT ${cur}A/${p} (1-0-2)`;
+    return `${b} Prepínač sietí 1-0-2 ${cur}A/${p}`;
+  }
+  if (it.kind === 'FUSE_GPV') {
+    if (bUp === 'NOARK') return `NOARK Ex9FP ${p} ${cur}A gPV 10x38 (1000V DC)`;
+    return `${b} Odpínač ${p} ${cur}A gPV 10x38 (1000V DC)`;
+  }
+  return _origAutoModelM12(it);
+};
+
+const _origFormatRatingM12 = formatRatingShort;
+formatRatingShort = function(it) {
+  if (it.customRatingLine && it.customRatingLine.trim() !== '') return it.customRatingLine.trim();
+  if (it.kind === 'CHANGEOVER_102') return `1-0-2 / ${it.current}A (${String(it.poles||'4P').split(' ')[0]})`;
+  if (it.kind === 'FUSE_GPV') return `gPV ${it.current}A / 1000V=`;
+  return _origFormatRatingM12(it);
+};
+
+const _origVertLayoutM12 = computeColumnVerticalLayout;
+computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
+  const res = _origVertLayoutM12(it, sheet, rcdBusMap, memo);
+  if (it.kind === 'CHANGEOVER_102' || it.kind === 'FUSE_GPV') {
+    const h1 = it.kind === 'CHANGEOVER_102' ? 42 : 38;
+    const diff = h1 - (res.afterSlot1Y - res.devTopY);
+    res.afterSlot1Y += diff;
+    res.chainOutY += diff;
+  }
+  return res;
+};
+
+/* Pri vložení gPV poistky prednastav solárny kábel 6 mm² a svorky +/- DC */
+const _origInsertM12 = insertNoarkItem;
+insertNoarkItem = function(catId) {
+  if (project.activeTab === 'quote_doc') project.activeTab = project.sheets[0].id;
+  const beforeIds = new Set(project.sheets.flatMap(s => s.items.map(x => x.id)));
+  _origInsertM12(catId);
+  const sh = getActiveSheet();
+  const added = sh?.items.find(x => !beforeIds.has(x.id));
+  if (!added) return;
+
+  if (added.kind === 'FUSE_GPV') {
+    added.tag = `-FU${sh.items.length}`;
+    added.parentRcdId = '';
+    added.hasN = false;
+    added.hasPE = false;
+    added.cable = 'H1Z2Z2-K 2×6 mm²';
+    added.term = `-XDC${sh.items.length}`;
+    added.room = 'FV STRING PANELY';
+    added.circuit = 'FVE STRING DC (+/-)';
+    saveLocal();
+    renderAll();
+  } else if (added.kind === 'CHANGEOVER_102') {
+    added.tag = `QS${sh.items.length}`;
+    added.parentRcdId = '';
+    added.circuit = 'PREPÍNAČ SIETÍ 1-0-2 (ZÁLOHA)';
+    added.room = 'ZÁLOŽNÉ OKRUHY / FVE BACK-UP';
+    saveLocal();
+    renderAll();
+  }
+};
+
+/* Normové SVG vykreslenie Prepínača sietí 1-0-2 a Poistkového odpínača gPV v 1P aj 3P */
+const _origDraw1PM12 = drawFeederColumn1P;
+drawFeederColumn1P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+  if (it.kind !== 'CHANGEOVER_102' && it.kind !== 'FUSE_GPV') {
+    return _origDraw1PM12(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+  }
+  let s = [];
+  const lay = layoutMemo[it.id];
+  const devTopY = lay.devTopY;
+  const showBotTerm = hasBottomTerminalOutput(it, sheet);
+  const lx = xMid - 6, nx = lx + 14, pex = lx + 25;
+  const mainPhase = is1F ? 'L1' : (it.phases[0] || 'L1');
+  const lineCol = mainPhase === 'L1' ? cols.COL_L1 : (mainPhase === 'L2' ? cols.COL_L2 : cols.COL_L3);
+  const tapLY = rcdFeed ? rcdFeed.subBusY.L1 : (busY[mainPhase] || busY.L1);
+  const tapNY = rcdFeed ? rcdFeed.subBusY.N : busY.N;
+
+  if (it.kind === 'CHANGEOVER_102') {
+    // Poloha 1: zo zbernice (SIEŤ), Poloha 2: záložný vstup (FVE BACK-UP), Stred: 0
+    s.push(`<circle cx="${lx}" cy="${tapLY}" r="3.1" fill="${lineCol}"/>`);
+    s.push(`<line x1="${lx}" y1="${tapLY}" x2="${lx}" y2="${devTopY}" stroke="${lineCol}" stroke-width="1.5"/>`);
+    if (!is1F && it.phases.length > 1) {
+      s.push(`<line x1="${lx-5}" y1="156" x2="${lx+5}" y2="146" stroke="#000" stroke-width="1.1"/>`);
+      s.push(`<text x="${lx+7}" y="154" font-size="8.2" font-weight="700">${it.phases.length}</text>`);
+    }
+    // Vstup 2 (Záloha / Striedač) vpravo hore
+    const x2 = lx + 14;
+    s.push(`<circle cx="${x2}" cy="${devTopY - 12}" r="2.6" fill="#fff" stroke="#d97706" stroke-width="1.3"/>`);
+    s.push(`<line x1="${x2}" y1="${devTopY - 9}" x2="${x2}" y2="${devTopY}" stroke="#d97706" stroke-width="1.4"/>`);
+    s.push(`<text x="${x2 + 3}" y="${devTopY - 10}" font-size="6.5" font-weight="800" fill="#b45309">2:FVE</text>`);
+    s.push(`<text x="${lx - 3}" y="${devTopY - 2}" font-size="6.8" font-weight="800" text-anchor="end">1</text>`);
+    s.push(`<text x="${lx + 7}" y="${devTopY - 2}" font-size="6.5" font-weight="800" fill="#64748b" text-anchor="middle">0</text>`);
+
+    // Kontakty prepínača -> spoločný vývod dole na lx + 4
+    const outX = lx;
+    s.push(`<circle cx="${lx}" cy="${devTopY}" r="2" fill="#000"/>`);
+    s.push(`<circle cx="${x2}" cy="${devTopY}" r="2" fill="#d97706"/>`);
+    s.push(`<line x1="${outX}" y1="${devTopY + 34}" x2="${lx - 2}" y2="${devTopY + 2}" stroke="#000" stroke-width="1.8"/>`);
+    s.push(`<line x1="${outX}" y1="${devTopY + 34}" x2="${outX}" y2="${devTopY + 42}" stroke="${lineCol}" stroke-width="1.5"/>`);
+
+    s.push(`<text x="${lx - 10}" y="${devTopY + 14}" font-size="8.8" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.tag)}</text>`);
+    s.push(`<text x="${lx - 10}" y="${devTopY + 25}" font-size="7.4" font-weight="800" fill="#b45309" text-anchor="end">1 – 0 – 2</text>`);
+    s.push(`<text x="${lx - 10}" y="${devTopY + 35}" font-size="7.2" font-weight="700" text-anchor="end">${it.current}A/${escSvg(String(it.poles||'4P').split(' ')[0])}</text>`);
+
+    if (!showBotTerm) return s.join('');
+    s.push(`<line x1="${outX}" y1="${devTopY + 42}" x2="${outX}" y2="470" stroke="${lineCol}" stroke-width="1.5"/>`);
+    s.push(`<circle cx="${outX}" cy="474" r="3.2" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
+    if (earth !== 'TN-C' && earth !== 'IT' && it.hasN) {
+      s.push(`<circle cx="${nx + 8}" cy="${tapNY}" r="3" fill="${cols.COL_N}"/>`);
+      s.push(`<line x1="${nx + 8}" y1="${tapNY}" x2="${nx + 8}" y2="470" stroke="${cols.COL_N}" stroke-width="1.35"/>`);
+      s.push(`<circle cx="${nx + 8}" cy="474" r="3.2" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.3"/>`);
+    }
+    if (it.hasPE) {
+      s.push(`<circle cx="${pex + 6}" cy="${busY.PE}" r="3" fill="${cols.COL_PE}"/>`);
+      s.push(`<line x1="${pex + 6}" y1="${busY.PE}" x2="${pex + 6}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
+      s.push(`<circle cx="${pex + 6}" cy="474" r="3.2" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
+    }
+    s.push(`<text x="${outX - 6}" y="477" font-size="7.8" font-weight="700" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`);
+    return s.join('');
+  }
+
+  // FUSE_GPV (1000V DC poistkový odpínač pre FVE string)
+  const dcPlusX = xMid - 6, dcMinusX = xMid + 12;
+  const is2P = String(it.poles || '').startsWith('2P');
+  // Horný vstup DC stringu (+ / -)
+  s.push(`<circle cx="${dcPlusX}" cy="152" r="3" fill="#fff" stroke="#dc2626" stroke-width="1.4"/>`);
+  s.push(`<text x="${dcPlusX}" y="145" font-size="7.5" font-weight="900" fill="#dc2626" text-anchor="middle">+DC</text>`);
+  s.push(`<line x1="${dcPlusX}" y1="155" x2="${dcPlusX}" y2="${devTopY}" stroke="#dc2626" stroke-width="1.5"/>`);
+  // Značka poistkového odpínača gPV (+)
+  s.push(`<rect x="${dcPlusX - 4.5}" y="${devTopY + 5}" width="9" height="24" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
+  s.push(`<line x1="${dcPlusX}" y1="${devTopY}" x2="${dcPlusX}" y2="${devTopY + 38}" stroke="#dc2626" stroke-width="1.4"/>`);
+
+  if (is2P) {
+    s.push(`<circle cx="${dcMinusX}" cy="152" r="3" fill="#fff" stroke="#0f172a" stroke-width="1.4"/>`);
+    s.push(`<text x="${dcMinusX}" y="145" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">-DC</text>`);
+    s.push(`<line x1="${dcMinusX}" y1="155" x2="${dcMinusX}" y2="${devTopY}" stroke="#0f172a" stroke-width="1.5"/>`);
+    s.push(`<rect x="${dcMinusX - 4.5}" y="${devTopY + 5}" width="9" height="24" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
+    s.push(`<line x1="${dcMinusX}" y1="${devTopY}" x2="${dcMinusX}" y2="${devTopY + 38}" stroke="#0f172a" stroke-width="1.4"/>`);
+    s.push(`<line x1="${dcPlusX}" y1="${devTopY + 17}" x2="${dcMinusX}" y2="${devTopY + 17}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+  }
+
+  s.push(`<text x="${dcPlusX - 8}" y="${devTopY + 14}" font-size="8.6" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.tag)}</text>`);
+  s.push(`<text x="${dcPlusX - 8}" y="${devTopY + 24}" font-size="7.2" font-weight="800" fill="#b91c1c" text-anchor="end">gPV ${it.current}A</text>`);
+  s.push(`<text x="${dcPlusX - 8}" y="${devTopY + 33}" font-size="6.8" font-weight="700" text-anchor="end">1000V DC</text>`);
+
+  if (!showBotTerm) return s.join('');
+  s.push(`<line x1="${dcPlusX}" y1="${devTopY + 38}" x2="${dcPlusX}" y2="470" stroke="#dc2626" stroke-width="1.5"/>`);
+  s.push(`<circle cx="${dcPlusX}" cy="474" r="3.2" fill="#fff" stroke="#dc2626" stroke-width="1.3"/>`);
+  if (is2P) {
+    s.push(`<line x1="${dcMinusX}" y1="${devTopY + 38}" x2="${dcMinusX}" y2="470" stroke="#0f172a" stroke-width="1.5"/>`);
+    s.push(`<circle cx="${dcMinusX}" cy="474" r="3.2" fill="#fff" stroke="#0f172a" stroke-width="1.3"/>`);
+  }
+  s.push(`<text x="${dcPlusX - 6}" y="477" font-size="7.5" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`);
+  return s.join('');
+};
+
+const _origDraw3PM12 = drawFeederColumn3P;
+drawFeederColumn3P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+  if (it.kind === 'FUSE_GPV') {
+    // Pre DC gPV odpínač je 2-pólové (+DC / -DC) zobrazenie identické v 1P aj 3P
+    return drawFeederColumn1P(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+  }
+  if (it.kind !== 'CHANGEOVER_102') {
+    return _origDraw3PM12(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+  }
+
+  let s = [];
+  const lay = layoutMemo[it.id];
+  const devTopY = lay.devTopY;
+  const showBotTerm = hasBottomTerminalOutput(it, sheet);
+  const topBusMap = rcdFeed ? rcdFeed.subBusY : busY;
+
+  const activePhases = is1F ? ['L1'] : (it.phases.length ? [...it.phases] : ['L1', 'L2', 'L3']);
+  const poles = [...activePhases];
+  if (earth !== 'TN-C' && earth !== 'IT' && it.hasN && String(it.poles || '4P').includes('4P') || String(it.poles || '').includes('2P')) {
+    if (!poles.includes('N')) poles.push('N');
+  }
+  const spacing = 12;
+  const startX = xMid - ((poles.length - 1) * spacing) / 2 + 2;
+  const rightEdge = startX + (poles.length - 1) * spacing;
+
+  s.push(`<text x="${startX - 8}" y="${devTopY + 11}" font-size="8.4" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.tag)}</text>`);
+  s.push(`<text x="${startX - 8}" y="${devTopY + 21}" font-size="7.2" font-weight="800" fill="#b45309" text-anchor="end">1-0-2</text>`);
+  s.push(`<text x="${startX - 8}" y="${devTopY + 30}" font-size="6.8" font-weight="700" text-anchor="end">${it.current}A</text>`);
+  s.push(`<line x1="${startX - 5}" y1="${devTopY + 18}" x2="${rightEdge + 2}" y2="${devTopY + 18}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+
+  poles.forEach((p, idx) => {
+    const px = startX + idx * spacing;
+    const pyTap = topBusMap[p] || topBusMap.L1;
+    const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
+    // Poloha 1: zo zbernice
+    s.push(`<circle cx="${px}" cy="${pyTap}" r="2.6" fill="${pCol}"/>`);
+    s.push(`<line x1="${px}" y1="${pyTap}" x2="${px}" y2="${devTopY}" stroke="${pCol}" stroke-width="1.25"/>`);
+    // Poloha 2: malý oranžový vstup záložného zdroja vpravo na póle
+    s.push(`<circle cx="${px + 5}" cy="${devTopY}" r="1.8" fill="#d97706"/>`);
+    // Prepínací nôž -> vývod
+    s.push(`<line x1="${px}" y1="${devTopY + 32}" x2="${px - 3}" y2="${devTopY + 2}" stroke="#000" stroke-width="1.5"/>`);
+    s.push(`<line x1="${px}" y1="${devTopY + 32}" x2="${px}" y2="${devTopY + 42}" stroke="${pCol}" stroke-width="1.25"/>`);
+
+    if (showBotTerm) {
+      s.push(`<line x1="${px}" y1="${devTopY + 42}" x2="${px}" y2="470" stroke="${pCol}" stroke-width="1.25"/>`);
+      s.push(`<circle cx="${px}" cy="473" r="2.7" fill="#fff" stroke="${pCol}" stroke-width="1.2"/>`);
+    }
+  });
+
+  if (showBotTerm) {
+    const pex = rightEdge + 10;
+    if (it.hasPE) {
+      s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.7" fill="${cols.COL_PE}"/>`);
+      s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.25" stroke-dasharray="6,3"/>`);
+      s.push(`<circle cx="${pex}" cy="473" r="2.7" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.2"/>`);
+    }
+    s.push(`<text x="${startX - 4}" y="476" font-size="7.4" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`);
+  }
+  return s.join('');
+};
+
+/* ============================================================================
+   2. BOD 4: AUTOMATICKÉ KRÍŽOVÉ ODKAZY EPLAN (/List.Stĺpec MEDZI CIEVKOU A KONTAKTMI)
+============================================================================ */
+function normXrefTag(raw) {
+  return String(raw || '')
+    .trim()
+    .split(/[\s(]/)[0]
+    .replace(/^-+/, '')
+    .toUpperCase();
+}
+
+function buildProjectCrossRefIndex(proj) {
+  const coils = {};     // normTag -> [{ ref: '/1.8' }]
+  const contacts = {};  // normTag -> [{ ref: '/1.5' }]
+  const devices = {};   // normTag -> [{ ref: '/1.4' }] (pre pomocné kontakty -F2 a pod.)
+
+  (proj.sheets || []).forEach((sh, sIdx) => {
+    const sNum = sIdx + 1;
+    (sh.items || []).forEach((it, cIdx) => {
+      const ref = `/${sNum}.${cIdx + 1}`;
+      const mainKey = normXrefTag(it.tag);
+      if (mainKey && it.kind !== 'CTRL_CIRCUIT') {
+        if (!devices[mainKey]) devices[mainKey] = [];
+        devices[mainKey].push(ref);
+      }
+
+      if (it.kind === 'CTRL_CIRCUIT' && it.ctrlLoad === 'COIL') {
+        const ck = normXrefTag(it.ctrlLoadTag);
+        if (ck) {
+          if (!coils[ck]) coils[ck] = [];
+          coils[ck].push(ref);
+        }
+      }
+
+      if (['CONTACTOR_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind)) {
+        if (mainKey) {
+          if (!contacts[mainKey]) contacts[mainKey] = [];
+          if (!contacts[mainKey].includes(ref)) contacts[mainKey].push(ref);
+        }
+      }
+
+      const sl = getItemSlots(it);
+      if (sl.slot2 === 'CONTACTOR') {
+        const k2 = normXrefTag(sl.slot2Tag);
+        if (k2) {
+          if (!contacts[k2]) contacts[k2] = [];
+          if (!contacts[k2].includes(ref)) contacts[k2].push(ref);
+        }
+      }
+      if (sl.slot3 === 'CONTACTOR') {
+        const k3 = normXrefTag(sl.slot3Tag);
+        if (k3) {
+          if (!contacts[k3]) contacts[k3] = [];
+          if (!contacts[k3].includes(ref)) contacts[k3].push(ref);
+        }
+      }
+    });
+  });
+
+  return { coils, contacts, devices };
+}
+
+const _origBuildSvgM12 = buildSchematicSvg;
+buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+  let svg = _origBuildSvgM12(sheet, sheetIdx, totalPages);
+  const xref = buildProjectCrossRefIndex(project);
+  const is3P = project.mode === '3P';
+  const is1F = project.supply.phaseSystem === '1F_230';
+  const colAreaX = 110, colW = 104;
+
+  const rcdQuickMap = {};
+  sheet.items.forEach(x => { if (x.kind === 'RCD') rcdQuickMap[x.id] = true; });
+  const layMemo = {};
+  sheet.items.forEach(x => computeColumnVerticalLayout(x, sheet, rcdQuickMap, layMemo));
+
+  const xrefSvgTags = [];
+
+  sheet.items.forEach((it, idx) => {
+    const xLeft = colAreaX + idx * colW;
+    const xMid = xLeft + colW / 2;
+    const myRef = `/${sheetIdx + 1}.${idx + 1}`;
+    const lay = layMemo[it.id];
+
+    // A) Na OVLÁDACOM OBVODE: pod cievku A1/A2 dopíš zelený odkaz na silové kontakty (napr. ↪ kontakty /1.5)
+    if (it.kind === 'CTRL_CIRCUIT') {
+      const cx = xMid + 6;
+      if (it.ctrlLoad === 'COIL') {
+        const ck = normXrefTag(it.ctrlLoadTag);
+        const foundContacts = (xref.contacts[ck] || []).filter(r => r !== myRef);
+        if (foundContacts.length > 0) {
+          xrefSvgTags.push(`<text x="${cx - 16}" y="415" font-size="7.1" font-weight="800" fill="#15803d" text-anchor="end">↪ ${escSvg(foundContacts.join(', '))}</text>`);
+        }
+      }
+      // Pomocný kontakt v strede (napr. -F2 21-22 -> odkaz na spúšťač -F2)
+      if (it.ctrlMid && it.ctrlMid !== 'NONE' && it.ctrlMid !== 'STOP_START') {
+        const mk = normXrefTag(it.ctrlMidTag);
+        const foundDev = (xref.devices[mk] || xref.coils[mk] || []).filter(r => r !== myRef);
+        if (foundDev.length > 0) {
+          xrefSvgTags.push(`<text x="${cx - 10}" y="303" font-size="6.9" font-weight="800" fill="#15803d" text-anchor="end">${escSvg(foundDev[0])}</text>`);
+        }
+      }
+      return;
+    }
+
+    // Pomocná X súradnica vľavo od stýkača (presne pod modrým popisom -KM1 podľa EPLAN vzoru!)
+    const activePhs = is1F ? 1 : (it.phases?.length || 3);
+    const startX3P = xMid - ((activePhs - 1) * 12) / 2 + 2;
+    const labelAnchorX = is3P ? (startX3P - 16) : (xMid - 24);
+
+    // B) Samostatný silový stýkač -> dopíš zelený odkaz na cievku (napr. /1.8) priamo pod názov -KM!
+    if (['CONTACTOR_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind)) {
+      const k = normXrefTag(it.tag);
+      const foundCoils = xref.coils[k] || [];
+      if (foundCoils.length > 0) {
+        xrefSvgTags.push(`<text x="${is3P ? startX3P - 18 : xMid - 24}" y="${lay.devTopY + 25}" font-size="7.2" font-weight="800" fill="#15803d" text-anchor="end">${escSvg(foundCoils[0])}</text>`);
+      }
+    }
+
+    // C) Vnorený stýkač v Slot 2 alebo Slot 3
+    const sl = getItemSlots(it);
+    if (sl.slot2 === 'CONTACTOR') {
+      const k2 = normXrefTag(sl.slot2Tag);
+      const foundCoils2 = xref.coils[k2] || [];
+      if (foundCoils2.length > 0) {
+        const hasParTap = is3P && sheet.items.some(ch => ch.parentFeederId === it.id && (ch.kind === 'MOTOR_REV_SLAVE' || ch.kind === 'MOTOR_YD_DELTA'));
+        const s2Top = is3P ? Math.max(lay.afterSlot1Y + 12, hasParTap ? 336 : 0) : (lay.afterSlot1Y + 12);
+        xrefSvgTags.push(`<text x="${labelAnchorX}" y="${s2Top + 25}" font-size="7.1" font-weight="800" fill="#15803d" text-anchor="end">${escSvg(foundCoils2[0])}</text>`);
+      }
+    }
+    if (sl.slot3 === 'CONTACTOR') {
+      const k3 = normXrefTag(sl.slot3Tag);
+      const foundCoils3 = xref.coils[k3] || [];
+      if (foundCoils3.length > 0) {
+        const s2H = sl.slot2 === 'METER' ? 40 : (sl.slot2 === 'THERMAL' ? 30 : (sl.slot2 ? 38 : 0));
+        const s3Top = lay.afterSlot1Y + s2H + 12;
+        xrefSvgTags.push(`<text x="${labelAnchorX}" y="${s3Top + 25}" font-size="7.1" font-weight="800" fill="#15803d" text-anchor="end">${escSvg(foundCoils3[0])}</text>`);
+      }
+    }
+  });
+
+  if (xrefSvgTags.length > 0) {
+    svg = svg.replace('</svg>', `${xrefSvgTags.join('')}</svg>`);
+  }
+  return svg;
+};
+
+/* ============================================================================
+   3. BOD 5b: DUPLIKOVANIE STĹPCA (⧉) + ŠABLÓNY ROZVÁDZAČOV
+============================================================================ */
+function bumpIdentifierNumber(str, existingSet) {
+  const s = String(str || '').trim();
+  const m = s.match(/^(.*?)(\d+)([^0-9]*)$/);
+  if (!m) return s;
+  const prefix = m[1], suffix = m[3];
+  let num = parseInt(m[2], 10) + 1;
+  let candidate = `${prefix}${num}${suffix}`;
+  while (existingSet.has(candidate.toUpperCase()) && num < 999) {
+    num++;
+    candidate = `${prefix}${num}${suffix}`;
+  }
+  return candidate;
+}
+
+function duplicateColumnItem(itemId) {
+  let targetSheet = null, targetIdx = -1, orig = null;
+  for (const sh of project.sheets) {
+    const idx = sh.items.findIndex(x => x.id === itemId);
+    if (idx >= 0) {
+      targetSheet = sh;
+      targetIdx = idx;
+      orig = sh.items[idx];
+      break;
+    }
+  }
+  if (!orig || !targetSheet) return;
+
+  let destSheet = targetSheet;
+  let insertPos = targetIdx + 1;
+
+  if (destSheet.items.length >= 10) {
+    if (!confirm('Tento list má už plných 10 stĺpcov. Vytvoriť / použiť ďalší list a vložiť duplikát tam?')) return;
+    const nextSh = project.sheets.find(s => s.id !== destSheet.id && s.items.length < 10);
+    if (nextSh) {
+      destSheet = nextSh;
+      insertPos = destSheet.items.length;
+    } else {
+      const newId = 'sheet_' + Date.now();
+      const newSh = {
+        id: newId,
+        title: `List ${project.sheets.length + 1} — Pokračovanie (${destSheet.earthing || 'TN-S'})`,
+        earthing: destSheet.earthing || 'TN-S',
+        items: []
+      };
+      project.sheets.push(newSh);
+      destSheet = newSh;
+      insertPos = 0;
+    }
+    // Ak ide na iný list, nemôže priamo odkazovať na RCD z predošlého listu
+    project.activeTab = destSheet.id;
+  }
+
+  const allItems = project.sheets.flatMap(s => s.items);
+  const usedTags = new Set(allItems.map(x => String(x.tag || '').toUpperCase()));
+  const usedTerms = new Set(allItems.map(x => String(x.term || '').toUpperCase()));
+  const usedMarks = new Set(allItems.map(x => String(x.mark || '').toUpperCase()));
+
+  const clone = JSON.parse(JSON.stringify(orig));
+  clone.id = 'c_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+  clone.isIncoming = false;
+  if (destSheet.id !== targetSheet.id) {
+    clone.parentRcdId = '';
+    clone.parentFeederId = '';
+  }
+
+  clone.tag = bumpIdentifierNumber(orig.tag, usedTags);
+  if (orig.term && orig.term !== '-' && orig.term !== 'MET') {
+    clone.term = bumpIdentifierNumber(orig.term, usedTerms);
+  }
+  if (orig.mark && orig.mark !== 'W0') {
+    clone.mark = bumpIdentifierNumber(orig.mark, usedMarks);
+  }
+
+  // Pri 1-fázovom okruhu v 3F rozvádzači automaticky posuň fázu L1 -> L2 -> L3 -> L1
+  if (project.supply.phaseSystem !== '1F_230' && !clone.parentFeederId && Array.isArray(clone.phases) && clone.phases.length === 1) {
+    const cycle = { L1: 'L2', L2: 'L3', L3: 'L1' };
+    clone.phases = [cycle[clone.phases[0]] || 'L1'];
+  }
+
+  destSheet.items.splice(insertPos, 0, clone);
+  project.selectedId = clone.id;
+  saveLocal();
+  renderAll();
+}
+
+// Doplň tlačidlo ⧉ Duplikovať do ľavého zoznamu prvkov aj do pravého inšpektora
+const _origSidebarM12 = renderSidebarList;
+renderSidebarList = function() {
+  if (project.activeTab === 'quote_doc') {
+    document.getElementById('sheetColCount').textContent = '';
+    document.getElementById('elementsListBox').innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">Ceny materiálu si program pamätá aj pre ďalšie projekty. Pri tlači kompletných technických schém pre revízora sa cenová ponuka netlačí.</div>`;
+    return;
+  }
+  _origSidebarM12();
+  if (!['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab)) {
+    const sh = getActiveSheet();
+    const rows = document.querySelectorAll('#elementsListBox .el-item');
+    rows.forEach((rowEl, idx) => {
+      const it = sh?.items[idx];
+      const btnWrap = rowEl.querySelector('div[style*="display:flex"]');
+      if (it && btnWrap && !btnWrap.querySelector('.hc-dup-btn')) {
+        const dupBtn = document.createElement('button');
+        dupBtn.className = 'btn hc-dup-btn';
+        dupBtn.style.cssText = 'padding:2px 6px;font-size:10px;border-color:#38bdf8;color:#7dd3fc;';
+        dupBtn.title = 'Duplikovať stĺpec (automaticky posunie číslo a fázu)';
+        dupBtn.textContent = '⧉';
+        dupBtn.onclick = (ev) => { ev.stopPropagation(); duplicateColumnItem(it.id); };
+        btnWrap.insertBefore(dupBtn, btnWrap.firstChild);
+      }
+    });
+  }
+};
+
+const _origInspectorM12 = renderInspector;
+renderInspector = function() {
+  _origInspectorM12();
+  const found = findSelectedItem();
+  if (!found) return;
+  const delBtn = document.querySelector('#rightTabEdit .section-title .btn-danger');
+  if (delBtn && !document.getElementById('hcInspDupBtn')) {
+    const wrap = document.createElement('span');
+    wrap.style.cssText = 'display:inline-flex;gap:4px;';
+    const dup = document.createElement('button');
+    dup.id = 'hcInspDupBtn';
+    dup.className = 'btn btn-primary';
+    dup.style.cssText = 'padding:2px 7px;font-size:10px;';
+    dup.innerHTML = '⧉ Duplikovať stĺpec';
+    dup.onclick = () => duplicateColumnItem(found.item.id);
+    delBtn.parentNode.insertBefore(wrap, delBtn);
+    wrap.appendChild(dup);
+    wrap.appendChild(delBtn);
+  }
+};
+
+/* ŠABLÓNY (MAKRÁ) ROZVÁDZAČOV */
+function buildPresetTemplateData(code) {
+  const base = createBlankProject();
+  if (code === 'RD_36M') {
+    base.meta.boardName = 'ROZVÁDZAČ RH1 — RODINNÝ DOM';
+    base.supply.boardBrand = 'EATON';
+    base.supply.boardSeries = 'KLV-36UPS-F';
+    base.supply.boardModules = 36;
+    base.supply.inCurrentA = 32;
+    base.supply.incomingCable = 'CYKY-J 5x10';
+    base.sheets[0].title = 'List 1 — Silová časť RD';
+    base.sheets[0].items = [
+      { id: 't_in', isIncoming: true, catId: 'Ex9BI-IN', brand: 'EATON', kind: 'MAIN_SW', tag: 'QM1', poles: '4P', current: 40, phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: true, term: 'X00', circuit: 'HLAVNÝ VYPÍNAČ', cable: 'CYKY-J 5x10', mark: 'W0', room: 'PRÍVOD Z RE' },
+      { id: 't_spd', isIncoming: false, catId: 'SPD-T123-UNI', brand: 'KIWA', kind: 'SPD', tag: 'FV1', poles: '4P', current: 0, spdType: 'T1+T2', spdSys: 'TN-S (3+1)', spdVolt: '230/400V / Uc 275V', spdBoxText: 'SPD', phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: true, term: 'MET', circuit: 'PREPÄŤOVÁ OCHRANA', cable: 'CYA 16 žz', mark: 'PE1', room: 'MET / UZEMNENIE' },
+      { id: 't_fi1', isIncoming: false, catId: 'RCD-6kA', brand: 'EATON', kind: 'RCD', tag: 'FI1', poles: '4P', current: 40, rcdType: 'A', sens: '30mA', phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: false, term: '-', circuit: 'CHRÁNIČ ZÁSUVKY & KUCHYŇA', cable: '-', mark: '-', room: 'SKUPINA FI1' },
+      { id: 't_f1', isIncoming: false, parentRcdId: 't_fi1', catId: 'MCB-6kA', brand: 'EATON', kind: 'MCB', tag: 'FA1', poles: '3P', current: 16, curve: 'B', phases: ['L1','L2','L3'], hasN: true, nThroughPole: false, hasPE: true, term: '-X1', circuit: 'VARNÁ DOSKA 400V', cable: 'CYKY-J 5x2,5', mark: 'W1', room: 'KUCHYŇA' },
+      { id: 't_f2', isIncoming: false, parentRcdId: 't_fi1', catId: 'MCB-6kA', brand: 'EATON', kind: 'MCB', tag: 'FA2', poles: '1P', current: 16, curve: 'B', phases: ['L1'], hasN: true, hasPE: true, term: '-X2', circuit: 'ZÁSUVKY KUCHYŇA', cable: 'CYKY-J 3x2,5', mark: 'W2', room: 'KUCHYŇA' },
+      { id: 't_f3', isIncoming: false, parentRcdId: 't_fi1', catId: 'MCB-6kA', brand: 'EATON', kind: 'MCB', tag: 'FA3', poles: '1P', current: 16, curve: 'B', phases: ['L2'], hasN: true, hasPE: true, term: '-X3', circuit: 'UMÝVAČKA / RÚRA', cable: 'CYKY-J 3x2,5', mark: 'W3', room: 'KUCHYŇA' },
+      { id: 't_f4', isIncoming: false, parentRcdId: 't_fi1', catId: 'MCB-6kA', brand: 'EATON', kind: 'MCB', tag: 'FA4', poles: '1P', current: 16, curve: 'B', phases: ['L3'], hasN: true, hasPE: true, term: '-X4', circuit: 'ZÁSUVKY OBÝVAČKA', cable: 'CYKY-J 3x2,5', mark: 'W4', room: 'OBÝVAČKA' },
+      { id: 't_fi2', isIncoming: false, catId: 'RCD-6kA', brand: 'EATON', kind: 'RCD', tag: 'FI2', poles: '4P', current: 40, rcdType: 'A', sens: '30mA', phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: false, term: '-', circuit: 'CHRÁNIČ SVETLÁ & KÚPEĽŇA', cable: '-', mark: '-', room: 'SKUPINA FI2' },
+      { id: 't_f5', isIncoming: false, parentRcdId: 't_fi2', catId: 'MCB-6kA', brand: 'EATON', kind: 'MCB', tag: 'FA5', poles: '1P', current: 10, curve: 'B', phases: ['L1'], hasN: true, hasPE: true, term: '-X5', circuit: 'OSVETLENIE DENNÁ ČASŤ', cable: 'CYKY-J 3x1,5', mark: 'W5', room: 'CHODBA / OBÝV.' },
+      { id: 't_f6', isIncoming: false, parentRcdId: 't_fi2', catId: 'MCB-6kA', brand: 'EATON', kind: 'MCB', tag: 'FA6', poles: '1P', current: 16, curve: 'B', phases: ['L2'], hasN: true, hasPE: true, term: '-X6', circuit: 'PRÁČKA / KÚPEĽŇA', cable: 'CYKY-J 3x2,5', mark: 'W6', room: 'KÚPEĽŇA' }
+    ];
+  } else if (code === 'FVE_DEYE') {
+    base.meta.boardName = 'ROZVÁDZAČ RFVE1 — AC/DC FVE + ZÁLOHA';
+    base.supply.boardBrand = 'NOARK';
+    base.supply.boardSeries = 'PHS 36T';
+    base.supply.boardIp = 'IP65';
+    base.supply.boardMat = 'Plast (ABS / PC)';
+    base.supply.boardMount = 'PRISADENÝ (nástenný)';
+    base.supply.boardModules = 36;
+    base.supply.widthMm = 319; base.supply.heightMm = 534; base.supply.depthMm = 144;
+    base.sheets[0].title = 'List 1 — FVE AC/DC & Prepínač 1-0-2';
+    base.sheets[0].items = [
+      { id: 'fv_in', isIncoming: true, catId: 'Ex9BI-IN', brand: 'NOARK', kind: 'MAIN_SW', tag: 'QM1', poles: '4P', current: 40, phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: true, term: 'X00', circuit: 'PRÍVOD ZO SIETE (RH)', cable: 'CYKY-J 5x10', mark: 'W0', room: 'HLAVNÝ ROZVÁDZAČ' },
+      { id: 'fv_acspd', isIncoming: false, catId: 'SPD-T123-UNI', brand: 'KIWA', kind: 'SPD', tag: 'FV1', poles: '4P', current: 0, spdType: 'T2 (C)', spdSys: 'TN-S (3+1)', spdVolt: '230/400V / Uc 275V', spdBoxText: 'SPD AC', phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: true, term: 'MET', circuit: 'SPD AC STRANA', cable: 'CYA 16 žz', mark: 'PE1', room: 'MET' },
+      { id: 'fv_rcdb', isIncoming: false, catId: 'RCD-TypB', brand: 'NOARK', kind: 'RCD', tag: 'FI1', poles: '4P', current: 40, rcdType: 'B', sens: '100mA', phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: false, term: '-', circuit: 'CHRÁNIČ TYP B — STRIED.', cable: '-', mark: '-', room: 'HYBRIDNÝ STRIED.' },
+      { id: 'fv_mcb1', isIncoming: false, parentRcdId: 'fv_rcdb', catId: 'MCB-FVE-INV', brand: 'NOARK', kind: 'MCB', tag: 'FA1', poles: '3P', current: 25, curve: 'B', phases: ['L1','L2','L3'], hasN: true, hasPE: true, term: '-X1', circuit: 'STRIEDAČ GRID (DEYE 10kW)', cable: 'CYKY-J 5x4', mark: 'W1', room: 'STRIEDAČ AC GRID' },
+      { id: 'fv_102', isIncoming: false, catId: 'SW-102-BACKUP', brand: 'HAGER', kind: 'CHANGEOVER_102', tag: 'QS1', poles: '4P', current: 40, phases: ['L1','L2','L3'], hasN: true, nThroughPole: true, hasPE: true, term: '-X2', circuit: 'PREPÍNAČ 1:SIEŤ / 2:ZÁLOHA', cable: 'CYKY-J 5x6', mark: 'W2', room: 'ZÁLOŽNÝ ROZVOD RD' },
+      { id: 'fv_gpv1', isIncoming: false, catId: 'FUSE-GPV-DC', brand: 'NOARK', kind: 'FUSE_GPV', tag: '-FU1', poles: '2P (+ / - DC)', current: 16, phases: ['L1'], hasN: false, hasPE: false, term: '-XDC1', circuit: 'STRING 1 (+/- 1000V DC)', cable: 'H1Z2Z2-K 2×6', mark: 'PV1', room: 'FV PANELY VÝCHOD' },
+      { id: 'fv_gpv2', isIncoming: false, catId: 'FUSE-GPV-DC', brand: 'NOARK', kind: 'FUSE_GPV', tag: '-FU2', poles: '2P (+ / - DC)', current: 16, phases: ['L1'], hasN: false, hasPE: false, term: '-XDC2', circuit: 'STRING 2 (+/- 1000V DC)', cable: 'H1Z2Z2-K 2×6', mark: 'PV2', room: 'FV PANELY ZÁPAD' },
+      { id: 'fv_dcspd', isIncoming: false, catId: 'SPD-PV-T12-FVE', brand: 'KIWA', kind: 'SPD', tag: 'FV2', poles: '3P', current: 0, spdType: 'PV DC T1+T2', spdSys: 'DC (+/-/PE)', spdVolt: '1000V DC', spdBoxText: 'SPD DC', phases: ['L1','L2','L3'], hasN: false, hasPE: true, term: 'MET', circuit: 'SPD DC 1000V STRINGY', cable: 'CYA 16 žz', mark: 'PE2', room: 'MET' }
+    ];
+  }
+  return base;
+}
+
+function getSavedBoardTemplates() {
+  try {
+    const raw = localStorage.getItem('hc_board_templates_v1');
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return [];
+}
+
+function openTemplatesModal() {
+  const m = document.getElementById('hcTemplatesModal');
+  if (!m) return;
+  renderTemplatesModalList();
+  m.classList.add('open');
+}
+
+function closeTemplatesModal() {
+  document.getElementById('hcTemplatesModal')?.classList.remove('open');
+}
+
+function renderTemplatesModalList() {
+  const box = document.getElementById('hcTemplatesListBox');
+  if (!box) return;
+  const custom = getSavedBoardTemplates();
+
+  const customHtml = custom.map((t, idx) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0f172a;border:1px solid #38bdf8;border-radius:6px;margin-bottom:6px;gap:8px;">
+      <div>
+        <div style="font-weight:800;color:#fff;">⭐ ${esc(t.name)}</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Uložená vlastná šablóna (${t.date})</div>
+      </div>
+      <div style="display:flex;gap:5px;">
+        <button class="btn btn-primary" onclick="applyCustomBoardTemplate(${idx})">Načítať</button>
+        <button class="btn btn-danger" onclick="deleteCustomBoardTemplate(${idx})">✕</button>
+      </div>
+    </div>
+  `).join('');
+
+  box.innerHTML = `
+    <div style="font-size:11.5px;font-weight:800;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;">Predpripravené vzorové zostavy HelMcore:</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0f172a;border:1px solid #334155;border-radius:6px;margin-bottom:6px;">
+      <div>
+        <div style="font-weight:800;color:#fff;">🏠 Rodinný dom 36M — Štandard TN-S (Eaton KLV-36)</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Hl. vypínač 40A + SPD T1+T2 + 2× Chránič FI + 3F varná doska + zásuvkové a svetelné okruhy</div>
+      </div>
+      <button class="btn btn-primary" onclick="applyBuiltinTemplate('RD_36M')">Načítať</button>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:#0f172a;border:1px solid #334155;border-radius:6px;margin-bottom:10px;">
+      <div>
+        <div style="font-weight:800;color:#fff;">☀️ FVE Box AC/DC + Prepínač 1-0-2 (Deye Back-up IP65)</div>
+        <div style="font-size:10.5px;color:#94a3b8;">Prívod + SPD AC + Chránič Typ B + Istič striedača + Prepínač 1-0-2 + 2× gPV 10x38 + SPD DC 1000V</div>
+      </div>
+      <button class="btn btn-primary" onclick="applyBuiltinTemplate('FVE_DEYE')">Načítať</button>
+    </div>
+    ${custom.length ? `<div style="font-size:11.5px;font-weight:800;color:#7dd3fc;margin-bottom:6px;text-transform:uppercase;">Moje uložené šablóny:</div>${customHtml}` : ''}
+  `;
+}
+
+function saveCurrentBoardAsTemplate() {
+  const inp = document.getElementById('hcNewTplName');
+  const name = (inp?.value || '').trim() || project.meta.boardName || 'Moja šablóna';
+  const list = getSavedBoardTemplates();
+  const snap = JSON.parse(JSON.stringify(project));
+  snap.cloudId = null;
+  if (snap.passport) { snap.passport.slug = ''; snap.passport.publishedAt = ''; }
+  list.unshift({ name, date: new Date().toLocaleDateString('sk-SK'), data: snap });
+  localStorage.setItem('hc_board_templates_v1', JSON.stringify(list));
+  if (inp) inp.value = '';
+  renderTemplatesModalList();
+}
+
+function applyBuiltinTemplate(code) {
+  if (project.sheets.some(s => s.items.length > 0) && !confirm('Prepísať aktuálne rozkreslený rozvádzač vybranou šablónou?')) return;
+  project = buildPresetTemplateData(code);
+  ensurePassportFields(project);
+  project.activeTab = project.sheets[0].id;
+  saveLocal();
+  closeTemplatesModal();
+  renderAll();
+}
+
+function applyCustomBoardTemplate(idx) {
+  const list = getSavedBoardTemplates();
+  const tpl = list[idx];
+  if (!tpl) return;
+  if (project.sheets.some(s => s.items.length > 0) && !confirm(`Načítať šablónu "${tpl.name}"?`)) return;
+  project = { ...createBlankProject(), ...JSON.parse(JSON.stringify(tpl.data)), cloudId: null };
+  if (project.passport) project.passport.slug = genRandomSlug();
+  ensurePassportFields(project);
+  project.activeTab = project.sheets[0].id;
+  saveLocal();
+  closeTemplatesModal();
+  renderAll();
+}
+
+function deleteCustomBoardTemplate(idx) {
+  if (!confirm('Zmazať túto šablónu?')) return;
+  const list = getSavedBoardTemplates();
+  list.splice(idx, 1);
+  localStorage.setItem('hc_board_templates_v1', JSON.stringify(list));
+  renderTemplatesModalList();
+}
+
+/* ============================================================================
+   4. BOD 5c: CENOVÁ KALKULÁCIA V KUSOVNÍKU + SAMOSTATNÝ LIST "💶 CENOVÁ PONUKA"
+============================================================================ */
+function getSavedPriceBook() {
+  try {
+    const raw = localStorage.getItem('hc_price_book_v1');
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return {};
+}
+
+function rememberUnitPrice(priceKey, eurVal) {
+  const pb = getSavedPriceBook();
+  pb[priceKey] = eurVal;
+  localStorage.setItem('hc_price_book_v1', JSON.stringify(pb));
+}
+
+function estimateDefaultEnclosureEur(sup) {
+  const mod = Number(sup?.boardModules) || 36;
+  const mat = String(sup?.boardMat || '').toLowerCase();
+  const ip = String(sup?.boardIp || '').toUpperCase();
+  if (mat.includes('oceľ') || mat.includes('nerez')) return mod >= 180 ? 540 : (mod >= 90 ? 210 : 145);
+  if (ip.includes('65') || ip.includes('66')) return mod >= 48 ? 88 : (mod >= 36 ? 68 : 48);
+  if (mod <= 12) return 26;
+  if (mod <= 24) return 42;
+  if (mod <= 36) return 58;
+  return 76;
+}
+
+function estimateDefaultDeviceEur(it) {
+  const p = countPolesNum(it.poles);
+  let eur = 6.5;
+  if (it.kind === 'PEN_SPLIT' || it.kind === 'EARTH_ONLY') eur = 4.5;
+  else if (it.kind === 'MAIN_SW') eur = p >= 3 ? 19.5 : 11.0;
+  else if (it.kind === 'RCD') eur = String(it.rcdType || '').startsWith('B') ? 195.0 : (p >= 3 ? 34.0 : 26.0);
+  else if (it.kind === 'RCBO') eur = p >= 3 ? 68.0 : 29.0;
+  else if (it.kind === 'SPD') eur = String(it.spdType || '').includes('T1') ? 138.0 : 64.0;
+  else if (it.kind === 'MCB') eur = p >= 3 ? 15.9 : 4.9;
+  else if (it.kind === 'MPCB') eur = 54.0;
+  else if (it.kind === 'CONTACTOR_ONLY' || it.kind === 'MOTOR_REV_SLAVE' || it.kind === 'MOTOR_YD_DELTA') eur = p >= 3 ? 28.0 : 18.0;
+  else if (it.kind === 'METER_ONLY') eur = p >= 3 ? 79.0 : 34.0;
+  else if (it.kind === 'THERMAL_ONLY') eur = 32.0;
+  else if (it.kind === 'CHANGEOVER_102') eur = p >= 3 ? 49.0 : 28.0;
+  else if (it.kind === 'FUSE_GPV') eur = p >= 2 ? 18.5 : 10.5;
+  else if (it.kind === 'PSU_24V') eur = 36.0;
+  else if (it.kind === 'CTRL_CIRCUIT') eur = 16.0;
+
+  const sl = getItemSlots(it);
+  if (sl.slot2 === 'METER') eur += (p >= 3 ? 79.0 : 34.0);
+  else if (sl.slot2 === 'CONTACTOR') eur += (p >= 3 ? 28.0 : 18.0);
+  else if (sl.slot2 === 'THERMAL') eur += 32.0;
+  if (sl.slot3 === 'METER') eur += (p >= 3 ? 79.0 : 34.0);
+  else if (sl.slot3 === 'CONTACTOR') eur += (p >= 3 ? 28.0 : 18.0);
+  else if (sl.slot3 === 'THERMAL') eur += 32.0;
+
+  return +eur.toFixed(2);
+}
+
+function ensurePricingState(proj) {
+  if (!proj.pricing) proj.pricing = {};
+  const pr = proj.pricing;
+  if (!pr.unitPrices) pr.unitPrices = {};
+  if (pr.enclosureEur === undefined || pr.enclosureEur === '') pr.enclosureEur = '';
+  if (pr.auxPerModEur === undefined) pr.auxPerModEur = 2.20;
+  if (pr.laborPerModEur === undefined) pr.laborPerModEur = 6.50;
+  if (pr.docsAndTestEur === undefined) pr.docsAndTestEur = 65.00;
+  if (pr.marginPct === undefined) pr.marginPct = 0;
+  if (pr.vatPct === undefined) pr.vatPct = 23;
+  if (pr.quoteNo === undefined) pr.quoteNo = '';
+  if (pr.validDays === undefined) pr.validDays = 14;
+  if (pr.quoteNote === undefined) {
+    pr.quoteNote = 'Cena zahŕňa kompletnú dielenskú výrobu rozvádzača, vnútorné predrôtovanie vodičmi CYA, prepojovacie lišty, svorky, označenie okruhov, kusovú skúšku podľa STN EN IEC 61439-1, EÚ vyhlásenie o zhode (CE), výrobný štítok s QR digitálnym pasom a sprievodnú technickú dokumentáciu.';
+  }
+}
+
+function calculateProjectPricing(proj) {
+  ensurePricingState(proj);
+  const pr = proj.pricing;
+  const pb = getSavedPriceBook();
+  const allItems = (proj.sheets || []).flatMap(s => s.items || []);
+
+  const encKey = `ENC|${getFullBoardDescription()}|${proj.supply.boardModules}`;
+  const encUnit = (pr.enclosureEur !== '' && !isNaN(Number(pr.enclosureEur)))
+    ? Number(pr.enclosureEur)
+    : (pb[encKey] !== undefined ? Number(pb[encKey]) : estimateDefaultEnclosureEur(proj.supply));
+
+  let totalTe = 0, totalPv = 0;
+  const grouped = new Map();
+
+  allItems.forEach(it => {
+    const te = calcItemTe(it), pv = calcItemPvWatts(it);
+    totalTe += te; totalPv += pv;
+    const lbl = autoModelByBrand(it);
+    const code = buildOrderCode(it);
+    const key = `${lbl}|${code}`;
+    if (!grouped.has(key)) {
+      const defEur = pr.unitPrices[key] !== undefined
+        ? Number(pr.unitPrices[key])
+        : (pb[key] !== undefined ? Number(pb[key]) : estimateDefaultDeviceEur(it));
+      grouped.set(key, { key, code, label: lbl, qty: 0, teEach: te, tags: [], unitEur: defEur });
+    }
+    const g = grouped.get(key);
+    g.qty += 1;
+    g.tags.push(it.tag);
+  });
+
+  const itemLines = Array.from(grouped.values()).map(g => ({
+    ...g,
+    lineEur: +(g.qty * g.unitEur).toFixed(2)
+  }));
+
+  const devicesSum = itemLines.reduce((acc, r) => acc + r.lineEur, 0);
+  const auxTotal = +(Math.max(1, totalTe) * (Number(pr.auxPerModEur) || 0)).toFixed(2);
+  const laborTotal = +(Math.max(1, totalTe) * (Number(pr.laborPerModEur) || 0)).toFixed(2);
+  const docsTotal = +(Number(pr.docsAndTestEur) || 0).toFixed(2);
+
+  const rawSubtotal = encUnit + devicesSum + auxTotal + laborTotal + docsTotal;
+  const marginCoef = 1 + ((Number(pr.marginPct) || 0) / 100);
+  const totalExVat = +(rawSubtotal * marginCoef).toFixed(2);
+  const vatRate = Number(pr.vatPct) || 23;
+  const vatAmount = +(totalExVat * (vatRate / 100)).toFixed(2);
+  const totalIncVat = +(totalExVat + vatAmount).toFixed(2);
+
+  const rawCode = (proj.meta.projectCode || '2026-001').replace(/^ZAK-/i, '');
+  const autoQuoteNo = (pr.quoteNo && pr.quoteNo.trim() !== '') ? pr.quoteNo.trim() : `CP-${rawCode}`;
+
+  return {
+    encKey, encUnit, totalTe, totalPv, itemLines,
+    devicesSum: +devicesSum.toFixed(2),
+    auxTotal, laborTotal, docsTotal,
+    totalExVat, vatRate, vatAmount, totalIncVat,
+    autoQuoteNo
+  };
+}
+
+function updUnitPriceLive(itemKey, valStr) {
+  ensurePricingState(project);
+  const num = Math.max(0, Number(String(valStr).replace(',', '.')) || 0);
+  project.pricing.unitPrices[itemKey] = num;
+  rememberUnitPrice(itemKey, num);
+  saveLocal();
+  refreshPricingTotalsDom();
+}
+
+function updEnclosurePriceLive(valStr) {
+  ensurePricingState(project);
+  const num = Math.max(0, Number(String(valStr).replace(',', '.')) || 0);
+  project.pricing.enclosureEur = num;
+  const calc = calculateProjectPricing(project);
+  rememberUnitPrice(calc.encKey, num);
+  saveLocal();
+  refreshPricingTotalsDom();
+}
+
+function updPricingParamLive(field, val) {
+  ensurePricingState(project);
+  project.pricing[field] = val;
+  saveLocal();
+  refreshPricingTotalsDom();
+}
+
+function refreshPricingTotalsDom() {
+  const c = calculateProjectPricing(project);
+  const fmt = (n) => n.toFixed(2).replace('.', ',') + ' €';
+  const elEx = document.getElementById('hcBomTotalEx');
+  const elInc = document.getElementById('hcBomTotalInc');
+  if (elEx) elEx.textContent = fmt(c.totalExVat);
+  if (elInc) elInc.textContent = fmt(c.totalIncVat);
+
+  const qEx = document.getElementById('hcQuoteSumEx');
+  const qVat = document.getElementById('hcQuoteSumVat');
+  const qInc = document.getElementById('hcQuoteSumInc');
+  const qAux = document.getElementById('hcQuoteAuxCell');
+  const qLab = document.getElementById('hcQuoteLabCell');
+  if (qEx) qEx.textContent = fmt(c.totalExVat);
+  if (qVat) qVat.textContent = fmt(c.vatAmount);
+  if (qInc) qInc.textContent = fmt(c.totalIncVat);
+  if (qAux) qAux.textContent = fmt(c.auxTotal);
+  if (qLab) qLab.textContent = fmt(c.laborTotal);
+}
+
+/* Prepis pravého panela Kusovník (BOM) s cenami a rýchlym prechodom na Cenovú ponuku */
+renderBomPanel = function() {
+  const box = document.getElementById('rightTabBom');
+  if (!box) return;
+  const c = calculateProjectPricing(project);
+  const pr = project.pricing;
+  const fmt = (n) => n.toFixed(2).replace('.', ',') + ' €';
+
+  const rows = c.itemLines.map(g => `
+    <tr>
+      <td>
+        <strong>${esc(g.label)}</strong>
+        <div style="font-size:9.5px;color:#94a3b8;">[${esc(g.tags.join(', '))}] • ${g.qty * g.teEach} TE</div>
+      </td>
+      <td style="text-align:center;font-weight:700;white-space:nowrap;">${g.qty} ks</td>
+      <td style="text-align:right;">
+        <input type="number" step="0.1" class="hc-price-inp" value="${g.unitEur}" oninput="updUnitPriceLive('${escAttr(g.key)}', this.value)" />
+      </td>
+    </tr>
+  `).join('');
+
+  box.innerHTML = `
+    <div class="section-title">
+      <span>Kusovník &amp; Kalkulácia (€)</span>
+      <div style="display:flex;gap:4px;">
+        <button class="btn btn-primary" style="padding:3px 7px;font-size:10.5px;" onclick="selectTab('quote_doc'); if(window.innerWidth<=1024) setMobileView('canvas');">💶 Ponuka A4</button>
+        <button class="btn btn-success" style="padding:3px 7px;font-size:10.5px;" onclick="exportBomCsv()">⬇ CSV</button>
+      </div>
+    </div>
+
+    <div style="background:#0f172a;border:1px solid #f59e0b;border-radius:6px;padding:8px;margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#cbd5e1;">
+        <span>Spolu bez DPH:</span>
+        <strong id="hcBomTotalEx" style="color:#fde047;font-size:13px;">${fmt(c.totalExVat)}</strong>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:11.5px;color:#86efac;margin-top:2px;">
+        <span>Spolu s DPH (${c.vatRate}%):</span>
+        <strong id="hcBomTotalInc" style="font-size:13.5px;">${fmt(c.totalIncVat)}</strong>
+      </div>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:6px;">
+      <div class="form-group"><label>Podružný mat./TE</label><input type="number" step="0.1" value="${pr.auxPerModEur}" oninput="updPricingParamLive('auxPerModEur', Number(this.value))" /></div>
+      <div class="form-group"><label>Práca €/TE</label><input type="number" step="0.5" value="${pr.laborPerModEur}" oninput="updPricingParamLive('laborPerModEur', Number(this.value))" /></div>
+      <div class="form-group"><label>Skúška &amp; schémy €</label><input type="number" step="5" value="${pr.docsAndTestEur}" oninput="updPricingParamLive('docsAndTestEur', Number(this.value))" /></div>
+    </div>
+    <div class="grid-2" style="margin-bottom:8px;">
+      <div class="form-group"><label>Prirážka / Zľava [%]</label><input type="number" step="1" value="${pr.marginPct}" oninput="updPricingParamLive('marginPct', Number(this.value))" /></div>
+      <div class="form-group"><label>Sadzba DPH [%]</label><input type="number" step="1" value="${pr.vatPct}" oninput="updPricingParamLive('vatPct', Number(this.value))" /></div>
+    </div>
+
+    <table class="bom-tbl">
+      <thead><tr><th>Položka materiálu</th><th>Ks</th><th style="text-align:right;">€ / ks</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>${esc(getFullBoardDescription())} (${project.supply.boardModules}M)</strong></td>
+          <td style="text-align:center;font-weight:700;">1 ks</td>
+          <td style="text-align:right;"><input type="number" step="1" class="hc-price-inp" value="${c.encUnit}" oninput="updEnclosurePriceLive(this.value)" /></td>
+        </tr>
+        ${rows}
+      </tbody>
+    </table>
+  `;
+};
+
+function printPriceQuoteA4() {
+  const pageOverride = document.createElement('style');
+  pageOverride.textContent = `@media print { @page { size: A4 portrait; margin: 10mm; } }`;
+  document.head.appendChild(pageOverride);
+  document.body.classList.add('hc-a4-quote-mode');
+  setTimeout(() => {
+    window.print();
+    document.body.classList.remove('hc-a4-quote-mode');
+    pageOverride.remove();
+  }, 200);
+}
+
+function buildPriceQuoteDocHtml() {
+  ensurePassportFields(project);
+  const c = calculateProjectPricing(project);
+  const pr = project.pricing;
+  const fmt = (n) => n.toFixed(2).replace('.', ',') + ' €';
+  const coef = 1 + ((Number(pr.marginPct) || 0) / 100);
+
+  const matRowsHtml = c.itemLines.map((g, i) => {
+    const unitAdj = +(g.unitEur * coef).toFixed(2);
+    const lineAdj = +(unitAdj * g.qty).toFixed(2);
+    return `
+      <tr>
+        <td style="text-align:center;">${i + 2}</td>
+        <td><strong>${esc(g.label)}</strong> <span style="color:#64748b;font-size:9px;">[${esc(g.tags.join(', '))}]</span></td>
+        <td style="text-align:center;">${g.qty} ks</td>
+        <td style="text-align:right;">${fmt(unitAdj)}</td>
+        <td style="text-align:right;font-weight:700;">${fmt(lineAdj)}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const encAdj = +(c.encUnit * coef).toFixed(2);
+  const auxAdj = +(c.auxTotal * coef).toFixed(2);
+  const labAdj = +(c.laborTotal * coef).toFixed(2);
+  const docAdj = +(c.docsTotal * coef).toFixed(2);
+
+  const stampHtml = typeof renderStampImgTag === 'function' ? renderStampImgTag(165, 58) : '';
+
+  return `
+    <div class="a3-page cover-page">
+      <div class="cover-inner">
+        <div>
+          <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:8px 12px;border-radius:6px;margin-bottom:10px;">
+            <div style="font-size:11.5px;color:#fde68a;">
+              💶 <strong>Cenová ponuka výroby rozvádzača</strong> — jednotkové ceny upravíš v pravom paneli <strong>Kusovník</strong> (netlačí sa v technickom PDF pre revízora).
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" onclick="setRightTab('bom')">✏️ Upraviť jednotkové ceny</button>
+              <button class="btn btn-success" onclick="printPriceQuoteA4()">🖨️ Tlačiť Cenovú ponuku (A4 PDF)</button>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:8px;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="${LOGO_DATA_URL}" alt="HelMcore" style="width:48px;height:48px;object-fit:contain;background:#0b1120;padding:3px;border-radius:5px;" onerror="this.style.display='none'" />
+              <div>
+                <div style="font-size:17px;font-weight:900;color:#0f172a;">CENOVÁ PONUKA — VÝROBA A SKÚŠKA ROZVÁDZAČA NN</div>
+                <div style="font-size:9.8px;color:#334155;font-weight:600;">
+                  Dodávateľ: <strong>HelMcore s. r. o.</strong>, Sokolovská 178/10, 040 11 Košice • IČO: 57 475 393 • DIČ: 2122766954 • IČ DPH: SK2122766954
+                </div>
+                <div style="font-size:9.5px;color:#0369a1;font-weight:700;">Tel.: 0919 261 298 • E-mail: helmcore.29@gmail.com • Web: www.helmcore.sk</div>
+              </div>
+            </div>
+            <div style="text-align:right;font-size:11px;">
+              Číslo ponuky: <input class="doc-inp" style="width:115px;display:inline-block;font-weight:900;" value="${escAttr(pr.quoteNo || c.autoQuoteNo)}" oninput="updPricingParamLive('quoteNo', this.value)" /><br/>
+              Dátum: <strong>${esc(project.meta.date)}</strong> • Platnosť: <input class="doc-inp" style="width:36px;display:inline-block;text-align:center;" value="${pr.validDays}" oninput="updPricingParamLive('validDays', Number(this.value))" /> dní
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px;">
+            <table class="cover-table" style="margin-top:0;font-size:10.2px;">
+              <tr><th style="width:135px;">Odberateľ / Investor</th><td><strong>${esc(project.meta.investor)}</strong></td></tr>
+              <tr><th>Adresa / IČO</th><td>${esc(project.meta.investorAddress || project.meta.siteAddress || '—')}</td></tr>
+              <tr><th>Stavba / Projekt</th><td>${esc(project.meta.projectName)}</td></tr>
+            </table>
+            <table class="cover-table" style="margin-top:0;font-size:10.2px;">
+              <tr><th style="width:140px;">Označenie rozvádzača</th><td><strong>${esc(project.meta.boardName)}</strong> (${c.totalTe} / ${project.supply.boardModules} modulov)</td></tr>
+              <tr><th>Skriňa &amp; Krytie</th><td>${esc(getFullBoardDescription())} • ${esc(project.supply.boardMount)}</td></tr>
+              <tr><th>Normové vyhotovenie</th><td>STN EN IEC 61439-1, -2/-3 vrátane kusovej skúšky, štítku CE a QR pasu</td></tr>
+            </table>
+          </div>
+
+          <table class="cover-table" style="margin-top:8px;font-size:9.8px;">
+            <thead>
+              <tr>
+                <th style="width:36px;text-align:center;">Č.</th>
+                <th>Položka rozpočtu (prístrojové vybavenie, montáž a skúšky)</th>
+                <th style="width:72px;text-align:center;">Množstvo</th>
+                <th style="width:95px;text-align:right;">Jedn. cena</th>
+                <th style="width:105px;text-align:right;">Cena bez DPH</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="text-align:center;">1</td>
+                <td><strong>Rozvádzačová skriňa ${esc(getFullBoardDescription())} (${project.supply.boardModules}M)</strong></td>
+                <td style="text-align:center;">1 ks</td>
+                <td style="text-align:right;">${fmt(encAdj)}</td>
+                <td style="text-align:right;font-weight:700;">${fmt(encAdj)}</td>
+              </tr>
+              ${matRowsHtml}
+              <tr style="background:#f8fafc;">
+                <td style="text-align:center;">${c.itemLines.length + 2}</td>
+                <td>Podružný inštalačný materiál (prepojovacie lišty, vodiče CYA ${project.thermal.wiringCyaMm2} mm², dutinky, svorky N/PE, štítky)</td>
+                <td style="text-align:center;">1 kpl (${c.totalTe}M)</td>
+                <td style="text-align:right;">${fmt(auxAdj)}</td>
+                <td id="hcQuoteAuxCell" style="text-align:right;font-weight:700;">${fmt(auxAdj)}</td>
+              </tr>
+              <tr style="background:#f8fafc;">
+                <td style="text-align:center;">${c.itemLines.length + 3}</td>
+                <td>Dielenská montáž, osadenie prístrojov, vnútorné zapojenie a popisovanie rozvádzača</td>
+                <td style="text-align:center;">${c.totalTe} mod.</td>
+                <td style="text-align:right;">${fmt(+(Number(pr.laborPerModEur) * coef).toFixed(2))}</td>
+                <td id="hcQuoteLabCell" style="text-align:right;font-weight:700;">${fmt(labAdj)}</td>
+              </tr>
+              <tr style="background:#f8fafc;">
+                <td style="text-align:center;">${c.itemLines.length + 4}</td>
+                <td>Výrobná dokumentácia (schémy, výpočet oteplenia), kusová skúška čl. 11 STN EN 61439-1, EÚ zhoda a QR pas</td>
+                <td style="text-align:center;">1 kpl</td>
+                <td style="text-align:right;">${fmt(docAdj)}</td>
+                <td style="text-align:right;font-weight:700;">${fmt(docAdj)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:12px;margin-top:8px;align-items:start;">
+            <div>
+              <div style="font-size:9.8px;font-weight:800;margin-bottom:3px;">Obchodné a dodacie podmienky:</div>
+              <textarea class="doc-inp" style="height:64px;font-size:9.5px;font-weight:500;" oninput="updPricingParamLive('quoteNote', this.value)">${esc(pr.quoteNote)}</textarea>
+            </div>
+            <table class="cover-table" style="margin-top:0;font-size:10.8px;">
+              <tr><th>Celkom bez DPH:</th><td id="hcQuoteSumEx" style="text-align:right;font-weight:800;">${fmt(c.totalExVat)}</td></tr>
+              <tr><th>DPH (${c.vatRate} %):</th><td id="hcQuoteSumVat" style="text-align:right;font-weight:700;">${fmt(c.vatAmount)}</td></tr>
+              <tr style="background:#dcfce7;"><th style="font-size:12px;color:#14532d;">CELKOM S DPH:</th><td id="hcQuoteSumInc" style="text-align:right;font-size:13.5px;font-weight:900;color:#15803d;">${fmt(c.totalIncVat)}</td></tr>
+            </table>
+          </div>
+        </div>
+
+        <table class="cover-table" style="margin-top:8px;font-size:10px;">
+          <tr>
+            <td style="width:45%;vertical-align:bottom;padding:8px;">
+              Vypracoval: <strong>${esc(project.passport?.signerName || 'Marián Hutník')}</strong><br/>
+              V Košiciach, dňa <strong>${esc(project.meta.date)}</strong>
+            </td>
+            <td style="width:55%;padding:6px 10px;">
+              <div style="display:flex;justify-content:space-between;align-items:flex-end;">
+                <span style="font-size:9.5px;color:#475569;">Za <strong>HelMcore s. r. o.</strong>:</span>
+                <div style="width:175px;text-align:center;">
+                  ${stampHtml}
+                  <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Pečiatka a podpis dodávateľa</div>
+                </div>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+/* Prepojenie záložiek a plátna (Cenová ponuka sa netlačí v technickom printModeAll!) */
+const _origRenderTabsM12 = renderSheetTabs;
+renderSheetTabs = function() {
+  _origRenderTabsM12();
+  const box = document.getElementById('sheetTabsContainer');
+  if (box && !box.querySelector('[data-tab="quote_doc"]')) {
+    box.insertAdjacentHTML(
+      'beforeend',
+      `<button data-tab="quote_doc" class="sheet-tab hc-quote-tab ${project.activeTab === 'quote_doc' ? 'active' : ''}" onclick="selectTab('quote_doc')">💶 Cenová ponuka</button>`
+    );
+  }
+};
+
+const _origRenderCanvasM12 = renderCanvas;
+renderCanvas = function() {
+  if (!printModeAll && project.activeTab === 'quote_doc') {
+    document.getElementById('canvasStage').innerHTML = buildPriceQuoteDocHtml();
+    return;
+  }
+  _origRenderCanvasM12();
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  renderNoarkCatalog();
+  renderAll();
+}
 </script>
 </body>
 </html>
