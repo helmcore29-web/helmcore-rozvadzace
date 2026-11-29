@@ -4870,6 +4870,241 @@ function trunc(str, max) { const s = String(str ?? ''); return s.length > max ? 
 function esc(str) { return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function escAttr(str) { return esc(str).replace(/'/g, '&#39;'); }
 function escSvg(str)  { return esc(str); }
+/* ============================================================================
+   10. DOPLNOK v2: DIGITÁLNA AJ FYZICKÁ PEČIATKA VŠADE (SPRIEVODNÝ LIST,
+       SCHÉMY ZAPOJENIA, PROTOKOL OTEPLENIA, KUSOVÁ SKÚŠKA AJ EÚ ZHODA)
+============================================================================ */
+function getStampConfig() {
+  try {
+    const raw = localStorage.getItem('hc_company_stamp_v1');
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return { dataUrl: '', enabled: true, widthPx: 155 };
+}
+
+function saveStampConfig(cfg) {
+  localStorage.setItem('hc_company_stamp_v1', JSON.stringify(cfg));
+}
+
+(function initStampUploaderDom() {
+  window.addEventListener('DOMContentLoaded', () => {
+    if (document.getElementById('hcStampFileInput')) return;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.id = 'hcStampFileInput';
+    inp.accept = 'image/*';
+    inp.style.display = 'none';
+    inp.onchange = handleStampFileUpload;
+    document.body.appendChild(inp);
+  });
+})();
+
+function triggerStampUpload() {
+  let inp = document.getElementById('hcStampFileInput');
+  if (!inp) {
+    inp = document.createElement('input');
+    inp.type = 'file';
+    inp.id = 'hcStampFileInput';
+    inp.accept = 'image/*';
+    inp.style.display = 'none';
+    inp.onchange = handleStampFileUpload;
+    document.body.appendChild(inp);
+  }
+  inp.value = '';
+  inp.click();
+}
+
+/* Nahrá fotku/obrázok pečiatky a automaticky odstráni biely papier na priehľadné PNG */
+function handleStampFileUpload(ev) {
+  const file = ev.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const maxW = 550;
+      const scale = Math.min(1, maxW / img.width);
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = (d[i] + d[i + 1] + d[i + 2]) / 3;
+        if (lum > 240) {
+          d[i + 3] = 0;
+        } else if (lum > 210) {
+          const fade = Math.round(((240 - lum) / 30) * d[i + 3]);
+          d[i + 3] = Math.min(d[i + 3], fade);
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const cfg = getStampConfig();
+      cfg.dataUrl = canvas.toDataURL('image/png');
+      cfg.enabled = true;
+      saveStampConfig(cfg);
+      renderCanvas();
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function toggleStampEnabled(checked) {
+  const cfg = getStampConfig();
+  cfg.enabled = checked;
+  saveStampConfig(cfg);
+  renderCanvas();
+}
+
+function changeStampWidth(val) {
+  const cfg = getStampConfig();
+  cfg.widthPx = Number(val) || 155;
+  saveStampConfig(cfg);
+  renderCanvas();
+}
+
+function clearSavedStamp() {
+  if (!confirm('Odstrániť uloženú digitálnu pečiatku z prehliadača?')) return;
+  saveStampConfig({ dataUrl: '', enabled: false, widthPx: 155 });
+  renderCanvas();
+}
+
+function isPublicQrMode() {
+  return Boolean(new URLSearchParams(window.location.search).get('pas'));
+}
+
+function getStampOverlayHtml(rightPx = 10, bottomPx = 4, maxHeightPx = 70) {
+  if (isPublicQrMode()) return '';
+  const cfg = getStampConfig();
+  if (!cfg.enabled || !cfg.dataUrl) return '';
+  return `<img src="${cfg.dataUrl}" alt="Pečiatka" style="position:absolute;right:${rightPx}px;bottom:${bottomPx}px;width:${cfg.widthPx || 155}px;max-height:${maxHeightPx}px;object-fit:contain;pointer-events:none;z-index:3;" />`;
+}
+
+function buildStampControlsHtml() {
+  const cfg = getStampConfig();
+  return `
+    <span style="display:inline-flex;align-items:center;gap:5px;background:#1e293b;padding:3px 8px;border-radius:5px;border:1px solid #475569;">
+      <button class="btn" style="padding:3px 7px;font-size:11px;" onclick="triggerStampUpload()">🔏 ${cfg.dataUrl ? 'Zmeniť pečiatku' : 'Nahrať pečiatku/podpis'}</button>
+      ${cfg.dataUrl ? `
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#86efac;cursor:pointer;">
+          <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="toggleStampEnabled(this.checked)" /> Pečiatka všade ZAP
+        </label>
+        <input type="range" min="100" max="230" value="${cfg.widthPx || 155}" title="Veľkosť pečiatky" style="width:65px;cursor:pointer;" oninput="changeStampWidth(this.value)" />
+        <button class="btn btn-danger" style="padding:2px 5px;font-size:10px;" title="Zmazať pečiatku" onclick="clearSavedStamp()">✕</button>
+      ` : `<span style="font-size:10.5px;color:#cbd5e1;">(alebo voľné miesto 24 mm na všetkých listoch)</span>`}
+    </span>
+  `;
+}
+
+function buildStandaloneStampBarHtml(docLabel) {
+  return `
+    <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:7px 12px;border-radius:6px;margin-bottom:8px;">
+      <span style="font-size:11.5px;font-weight:700;color:#bae6fd;">${docLabel}</span>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        ${buildStampControlsHtml()}
+        <button class="btn btn-primary" onclick="window.print()">🖨️ Tlač tohto listu</button>
+      </div>
+    </div>
+  `;
+}
+
+function cleanSignerDisplay() {
+  const pp = project?.passport || {};
+  const name = (pp.signerName || 'HelMcore s. r. o.').trim();
+  const role = (pp.signerRole || '').trim();
+  if (!role || name.toLowerCase().includes('konateľ')) return name;
+  return `${name} (${role})`;
+}
+
+/* 1. SPRIEVODNÝ LIST (List 01): horná lišta pečiatky + zväčšené podpisové bunky + pečiatka pri Vyhotovil aj Kusovej skúške */
+const _origBuildCoverForStamp = buildCoverPageHtml;
+buildCoverPageHtml = function(totalPages) {
+  let html = _origBuildCoverForStamp(totalPages);
+  html = html.replace(
+    '<div class="cover-inner">\n        <div>',
+    `<div class="cover-inner">\n        <div>\n          ${buildStandaloneStampBarHtml('📋 Sprievodný technický list — pečiatka sa automaticky prenáša na všetky listy')}`
+  );
+  html = html.replace(
+    /<td style="width:34%;height:58px;vertical-align:top;">([\s\S]*?)<\/td>\s*<td style="width:33%;vertical-align:top;">([\s\S]*?)<\/td>\s*<td style="width:33%;vertical-align:top;">([\s\S]*?)<\/td>/,
+    `<td style="width:34%;height:82px;vertical-align:top;position:relative;">${getStampOverlayHtml(6, 3, 66)}<div style="position:relative;z-index:1;">$1</div></td>
+     <td style="width:33%;height:82px;vertical-align:top;position:relative;">${getStampOverlayHtml(6, 3, 66)}<div style="position:relative;z-index:1;">$2</div></td>
+     <td style="width:33%;height:82px;vertical-align:top;">$3</td>`
+  );
+  return html;
+};
+
+/* 2. SCHÉMY ZAPOJENIA (1-PÓL aj 3-PÓL): vloženie vektorového obrázka pečiatky priamo do rohovej pečiatky SVG (mimo QR pasu!) */
+const _origBuildSvgForStamp = buildSchematicSvg;
+buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+  let svg = _origBuildSvgForStamp(sheet, sheetIdx, totalPages);
+  if (!isPublicQrMode()) {
+    const cfg = getStampConfig();
+    if (cfg.enabled && cfg.dataUrl) {
+      const wSvg = Math.min(148, Math.max(95, Math.round((cfg.widthPx || 155) * 0.82)));
+      const xSvg = 384 - wSvg;
+      // Umiestnenie v pravej časti poľa "Zhotoviteľ / Projektant" rohovej pečiatky (y = 654..704)
+      const svgStampTag = `<image href="${cfg.dataUrl}" x="${xSvg}" y="653" width="${wSvg}" height="52" preserveAspectRatio="xMidYMid meet" opacity="0.95"/>`;
+      svg = svg.replace('</svg>', `${svgStampTag}</svg>`);
+    }
+  }
+  return svg;
+};
+
+/* 3. PROTOKOL O OVERENÍ OTEPLENIA: horná lišta pečiatky + 76 px podpisové pole s pečiatkou */
+const _origBuildThermalForStamp = buildThermalDocHtml;
+buildThermalDocHtml = function(pageNum, totalPages) {
+  let html = _origBuildThermalForStamp(pageNum, totalPages);
+  html = html.replace(
+    '<div class="cover-inner">\n        <div>',
+    `<div class="cover-inner">\n        <div>\n          ${buildStandaloneStampBarHtml('🔥 Protokol o overení oteplenia (STN EN 61439-1, čl. 10.10)')}`
+  );
+  html = html.replace(
+    /<td><strong>Vypracoval:<\/strong>([\s\S]*?)<\/td>/,
+    `<td style="height:76px;vertical-align:bottom;position:relative;width:52%;">${getStampOverlayHtml(12, 4, 68)}<div style="position:relative;z-index:1;"><strong>Vypracoval:</strong>$1 &nbsp;|&nbsp; Pečiatka a podpis: .........................</div></td>`
+  );
+  return html;
+};
+
+/* 4. KUSOVÁ SKÚŠKA (1–9): ovládanie pečiatky + 76 px podpisové polia v bodoch 8 a 9 */
+const _origBuildRoutineForStamp = buildRoutineTestDocHtml;
+buildRoutineTestDocHtml = function(startPageNum, totalPages) {
+  let html = _origBuildRoutineForStamp(startPageNum, totalPages);
+  html = html.replace(
+    '<button class="btn btn-primary" onclick="printRoutineElaboratA4()">',
+    buildStampControlsHtml() + '<button class="btn btn-primary" onclick="printRoutineElaboratA4()">'
+  );
+  html = html.replace(
+    /<tr><th>Dátum a podpis výrobcu<\/th><td style="height:34px;vertical-align:bottom;">([\s\S]*?)<\/td><\/tr>/,
+    `<tr><th>Dátum a podpis výrobcu</th><td style="height:76px;vertical-align:bottom;position:relative;">${getStampOverlayHtml(12, 4, 68)}<div style="position:relative;z-index:1;">$1</div></td></tr>`
+  );
+  html = html.replace(
+    /<tr><th>Podpis pri prevzatí<\/th><td style="height:34px;vertical-align:bottom;">([\s\S]*?)<\/td><\/tr>/,
+    `<tr><th>Podpis pri prevzatí</th><td style="height:76px;vertical-align:bottom;">$1</td></tr>`
+  );
+  return html;
+};
+
+/* 5. EÚ VYHLÁSENIE O ZHODE & VÝROBNÝ ŠTÍTOK: ovládanie pečiatky + 76 px podpisové pole bez zdvojeného textu */
+const _origBuildEuForStamp = buildEuDeclarationAndLabelHtml;
+buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
+  let html = _origBuildEuForStamp(pageNum, totalPages);
+  html = html.replace(
+    '<button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">',
+    buildStampControlsHtml() + '<button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">'
+  );
+  html = html.replace(
+    /<td style="width:48%;">Miesto a dátum vydania:([\s\S]*?)<\/td>\s*<td style="width:52%;">([\s\S]*?)<\/td>/,
+    `<td style="width:42%;height:76px;vertical-align:bottom;">Miesto a dátum vydania:$1</td><td style="width:58%;height:76px;vertical-align:bottom;position:relative;">${getStampOverlayHtml(12, 4, 68)}<div style="position:relative;z-index:1;">Za <strong>HelMcore s. r. o.</strong>: <strong>${esc(cleanSignerDisplay())}</strong> &nbsp;|&nbsp; Pečiatka a podpis: ...........................</div></td>`
+  );
+  return html;
+};
 </script>
 </body>
 </html>
