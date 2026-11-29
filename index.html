@@ -3397,9 +3397,10 @@ function trunc(str, max) { const s = String(str ?? ''); return s.length > max ? 
 function esc(str) { return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function escAttr(str) { return esc(str).replace(/'/g, '&#39;'); }
 function escSvg(str)  { return esc(str); }
-/* ============================================================================
-   8. KOMPLETNÝ MODUL: VÝROBNÝ ŠTÍTOK (1:1) + PROTOKOL O KUSOVEJ SKÚŠKE (čl. 11)
-      + EÚ VYHLÁSENIE O ZHODE (CE) + UZAMKNUTÝ VEREJNÝ QR DIGITÁLNY PAS
+  /* ============================================================================
+   8. KOMPLETNÝ MODUL v2.0: VÝROBNÝ ŠTÍTOK S HMOTNOSŤOU (1:1) + 9-KAPITOLOVÝ
+      ELABORÁT KUSOVEJ SKÚŠKY (Riso VYP/ZAP L-PE, N-PE, L-N, PE, Zs, RCD, PREVZATIE)
+      + EÚ VYHLÁSENIE O ZHODE (CE) + VEREJNÝ QR DIGITÁLNY PAS
 ============================================================================ */
 let qrLibReady = false;
 
@@ -3419,16 +3420,16 @@ let qrLibReady = false;
     .hc-np-qr svg { width:100%; max-width:96px; height:auto; display:block; }
     .hc-np-mid { display:flex; flex-direction:column; justify-content:space-between; }
     .hc-np-mfg { background:#0f172a; color:#ffffff; padding:5px 8px; border-bottom:1.5px solid #0f172a; }
-    .hc-np-grid { display:grid; grid-template-columns:1fr 1fr; flex:1; font-size:9.5px; line-height:1.22; }
+    .hc-np-grid { display:grid; grid-template-columns:1fr 1fr; flex:1; font-size:9.3px; line-height:1.2; }
     .hc-np-cell {
-      padding:3.5px 6px; border-bottom:1px solid #cbd5e1; border-right:1px solid #cbd5e1;
+      padding:3px 6px; border-bottom:1px solid #cbd5e1; border-right:1px solid #cbd5e1;
       display:flex; flex-direction:column; justify-content:center;
     }
     .hc-np-cell:nth-child(2n) { border-right:none; }
-    .hc-np-lbl { font-size:7px; text-transform:uppercase; color:#475569; font-weight:700; letter-spacing:0.2px; }
-    .hc-np-val { font-size:9.5px; font-weight:800; color:#000000; }
+    .hc-np-lbl { font-size:6.8px; text-transform:uppercase; color:#475569; font-weight:700; letter-spacing:0.2px; }
+    .hc-np-val { font-size:9.4px; font-weight:800; color:#000000; }
     .hc-np-std {
-      background:#e2e8f0; padding:4px 7px; font-size:8.2px; font-weight:800; color:#0f172a;
+      background:#e2e8f0; padding:3.5px 7px; font-size:8px; font-weight:800; color:#0f172a;
       border-top:1.4px solid #0f172a;
     }
     .hc-np-right {
@@ -3439,13 +3440,21 @@ let qrLibReady = false;
       width:100%; background:#0b1120; border-radius:4px; padding:5px;
       display:flex; flex-direction:column; align-items:center; gap:2px;
     }
-    .hc-np-logo-box img { width:36px; height:36px; object-fit:contain; }
+    .hc-np-logo-box img { width:35px; height:35px; object-fit:contain; }
+    .hc-sec-hdr {
+      background:#0f172a; color:#ffffff; padding:4px 8px; font-size:11px; font-weight:800;
+      margin-top:8px; border-radius:3px 3px 0 0; letter-spacing:0.2px;
+    }
+    .hc-sub-hdr {
+      background:#e2e8f0; color:#0f172a; padding:3.5px 8px; font-size:10.5px; font-weight:800;
+      margin-top:7px; border:1px solid #64748b; border-bottom:none;
+    }
+    .doc-legal-box { border:1.2px solid #0f172a; border-radius:4px; padding:10px 14px; background:#fff; font-size:11px; line-height:1.45; color:#0f172a; }
     .hc-pub-wrap {
       position:fixed; inset:0; background:#0b1120; color:#f8fafc; overflow-y:auto; z-index:2000; padding:16px;
     }
     .hc-pub-container { max-width:1180px; margin:0 auto; display:flex; flex-direction:column; gap:16px; }
     .hc-pub-card { background:#1e293b; border:1px solid #334155; border-radius:10px; padding:16px; }
-    .doc-legal-box { border:1.2px solid #0f172a; border-radius:4px; padding:10px 14px; background:#fff; font-size:11px; line-height:1.45; color:#0f172a; }
     #stickerPrintOnlyBox { display:none; }
     @media print {
       .no-print-bar { display:none !important; }
@@ -3457,6 +3466,20 @@ let qrLibReady = false;
         padding:3mm !important; border:0.4mm dashed #64748b !important; background:#fff !important;
       }
       body.hc-sticker-print-mode .a3-page { height:auto !important; page-break-after:avoid !important; }
+
+      /* Špeciálny režim tlače viacstranového A4 elaborátu Kusovej skúšky */
+      body.hc-a4-elaborat-mode .topbar,
+      body.hc-a4-elaborat-mode .sheets-bar,
+      body.hc-a4-elaborat-mode .left-panel,
+      body.hc-a4-elaborat-mode .right-panel,
+      body.hc-a4-elaborat-mode .mobile-nav { display:none !important; }
+      body.hc-a4-elaborat-mode .a3-page.cover-page {
+        width:100% !important; max-width:190mm !important; height:auto !important; min-height:0 !important;
+        border:none !important; box-shadow:none !important; padding:0 !important; margin:0 auto 6mm auto !important;
+        page-break-after:always !important;
+      }
+      body.hc-a4-elaborat-mode .a3-page.cover-page:last-child { page-break-after:auto !important; }
+      body.hc-a4-elaborat-mode tr { page-break-inside:avoid !important; }
     }
   `;
   document.head.appendChild(st);
@@ -3477,39 +3500,99 @@ function genRandomSlug() {
   return s;
 }
 
-const ROUTINE_TESTS_SPEC = [
-  { id: 't1', clause: '11.2', title: 'Stupeň krytia krytov (IP) a ochrana pred priamym dotykom', req: 'Zodpovedá krytiu IP a čl. 10.2 / 10.5', defVal: 'Kryty, záslepky a priechodky bez otvorov', defRes: 'VYHOVUJE' },
-  { id: 't2', clause: '11.3', title: 'Vzdušné vzdialenosti a povrchové cesty', req: 'Min. vzdialenosti pre Uimp = 4 kV (čl. 10.4)', defVal: 'Kontrola uloženia zberníc, svoriek a dutiniek', defRes: 'VYHOVUJE' },
-  { id: 't3', clause: '11.4', title: 'Ochrana pred úrazom el. prúdom a spojitosť obvodov PE', req: 'Spojitosť PE pri I ≥ 200 mA (R ≤ 0,1 Ω)', defVal: 'Spojitosť PE zbernice a dverí: R = 0,04 Ω', defRes: 'VYHOVUJE' },
-  { id: 't4', clause: '11.5', title: 'Zabudovanie spínacích prístrojov a súčastí', req: 'Upevnenie na DIN, zhoda so schémou (čl. 10.6)', defVal: 'Pevná montáž, správne radenie a označenie', defRes: 'VYHOVUJE' },
-  { id: 't5', clause: '11.6', title: 'Vnútorné elektrické obvody a vodiče', req: 'Prierez CYA, farby izolácie L/N/PE (čl. 10.7)', defVal: 'Kontrola prierezov CYA a zlisovania dutiniek', defRes: 'VYHOVUJE' },
-  { id: 't6', clause: '11.7', title: 'Svorky pre vonkajšie vodiče a uťahovacie momenty', req: 'Označenie N / PE / X.. a dotiahnutie (čl. 10.8)', defVal: 'Kontrola dotiahnutia silových a PE svoriek', defRes: 'VYHOVUJE' },
-  { id: 't7', clause: '11.8', title: 'Mechanická funkcia ovládacích prvkov a dverí', req: 'Plynulý chod páčok, západiek a zámkov', defVal: 'Mechanické odskúšanie všetkých prvkov (5×)', defRes: 'VYHOVUJE' },
-  { id: 't8', clause: '11.9', title: 'Dielektrické vlastnosti — Izolačný odpor Riso (500 V DC)', req: 'Min. Riso ≥ 1000 Ω/V (s odpojeným SPD)', defVal: 'L-PE: >500 MΩ | L-N: >500 MΩ | N-PE: >500 MΩ', defRes: 'VYHOVUJE' },
-  { id: 't9', clause: '11.10', title: 'Zapojenie, prevádzková schopnosť, funkcia a štítok CE', req: 'Správnosť zapojenia, obvodov A1/A2 a čl. 6', defVal: 'Funkčná skúška obvodov + výrobný štítok CE', defRes: 'VYHOVUJE' }
+/* Položky podľa tvojho dokumentu PROTOKOL_HELMMONT_KUSOVA_SKUSKA_FINAL */
+const VISUAL_CHECKS_DEF = [
+  { id: 'v1', label: 'Celkový stav rozvádzača, čistota vnútorného priestoru, neporušenosť skrine a dverí', def: 'Bez poškodenia, čistý — VYHOVUJE' },
+  { id: 'v2', label: 'Správnosť a trvanlivosť označenia prístrojov, svoriek, zberníc a vodičov podľa schémy', def: 'Označené trvanlivými štítkami — VYHOVUJE' },
+  { id: 'v3', label: 'Správnosť montáže prístrojov na DIN lišty a pevnosť mechanického uchytenia', def: 'Pevne uchytené bez vôle — VYHOVUJE' },
+  { id: 'v4', label: 'Súlad stupňa krytia IP, záslepiek a káblových priechodiek so sprievodnou dokumentáciou', def: 'Záslepky a krytovanie osadené — VYHOVUJE' },
+  { id: 'v5', label: 'Zhoda použitých prístrojov, menovitých prúdov a charakteristík s projektovou dokumentáciou', def: 'Úplná zhoda so schémou — VYHOVUJE' },
+  { id: 'v6', label: 'Kontrola mechanického poškodenia izolácie vodičov a ochrana pred ostrými hranami', def: 'Bez porušenia izolácie — VYHOVUJE' },
+  { id: 'v7', label: 'Splnenie požiadaviek na bezpečný prístup, ovládanie, obsluhu a výrobný štítok CE', def: 'Bezpečná obsluha, štítok osadený — VYHOVUJE' }
 ];
+
+const WIRING_CHECKS_DEF = [
+  { id: 'w1', label: 'Porovnanie skutočného zapojenia silových a ovládacích obvodov so schémou zapojenia', def: 'Zapojenie súhlasí so schémou — VYHOVUJE' },
+  { id: 'w2', label: 'Kontrola dotiahnutia skrutkových a strmeňových svorkových spojov na predpísaný moment', def: 'Dotiahnuté momentovým skrutkovačom — VYHOVUJE' },
+  { id: 'w3', label: 'Správnosť farebného značenia a prepojenia pracovného (N) a ochranného vodiča (PE / PEN)', def: 'N (modrá), PE (žlto-zelená), oddelené — VYHOVUJE' },
+  { id: 'w4', label: 'Spojitosť ochranného pospojovania PE v celom rozsahu rozvádzača (kostra, dvere, DIN)', def: 'Súvislé pospojovanie PE — VYHOVUJE' },
+  { id: 'w5', label: 'Kontrola prúdových chráničov a prepäťových ochrán SPD (správnosť zapojenia a param.)', def: 'Zapojené správne podľa sústavy — VYHOVUJE' }
+];
+
+const PE_CONTINUITY_DEF = [
+  { id: 'pe1', route: 'Hlavná vstupná svorka PE (MET) ↔ Hlavná zbernica PE rozvádzača', defOhm: '0,02 Ω', defRes: 'VYHOVUJE' },
+  { id: 'pe2', route: 'Hlavná zbernica PE ↔ Kovová kostra / montážna vaňa rozvádzača', defOhm: '0,04 Ω', defRes: 'VYHOVUJE' },
+  { id: 'pe3', route: 'Hlavná zbernica PE ↔ Dvere rozvádzača (ochranný zeleno-žltý prepoj)', defOhm: '0,05 Ω', defRes: 'VYHOVUJE' },
+  { id: 'pe4', route: 'Hlavná zbernica PE ↔ Nosné prístrojové DIN lišty', defOhm: '0,03 Ω', defRes: 'VYHOVUJE' },
+  { id: 'pe5', route: 'Hlavná zbernica PE ↔ Výstupné ochranné svorky PE jednotlivých okruhov', defOhm: '0,04 Ω', defRes: 'VYHOVUJE' }
+];
+
+const FUNC_CHECKS_DEF = [
+  { id: 'f1', label: 'Overenie mechanickej funkcie istiacich a spínacích prístrojov (hlavný vypínač, ističe, poistky)', def: 'Plynulé zapínanie a vypínanie — VYHOVUJE' },
+  { id: 'f2', label: 'Overenie správnej funkcie prúdových chráničov mechanickým skúšobným tlačidlom TEST', def: 'Okamžité vybavenie pri stlačení — VYHOVUJE' },
+  { id: 'f3', label: 'Ovládacie prvky (tlačidlá, prepínače, kľúčové spínače) — mechanická a funkčná skúška', def: 'Funkčné / N/A (ak nie sú osadené) — VYHOVUJE' },
+  { id: 'f4', label: 'Signalizačné a meracie prvky (kontrolky LED, elektromery kWh) — funkčná skúška', def: 'Funkčné / N/A (ak nie sú osadené) — VYHOVUJE' },
+  { id: 'f5', label: 'Správny chod stýkačov, relé, zdrojov 24V DC a ovládacích obvodov A1/A2', def: 'Spoľahlivé zopnutie bez kmitania — VYHOVUJE' },
+  { id: 'f6', label: 'Overenie sledu fáz a prítomnosti napätia na výstupoch / v ovládacích obvodoch', def: 'Pravotočivý sled fáz, správne U — VYHOVUJE' }
+];
+
+function estimateBoardWeightKg(proj) {
+  const s = proj.supply || {};
+  const wM = Math.max(0.18, (Number(s.widthMm) || 360) / 1000);
+  const hM = Math.max(0.20, (Number(s.heightMm) || 590) / 1000);
+  const dM = Math.max(0.065, (Number(s.depthMm) || 100) / 1000);
+  const surf = 2 * (wM * hM + wM * dM + hM * dM);
+  const mat = String(s.boardMat || '').toLowerCase();
+
+  let boxKg = 2.8;
+  if (mat.includes('oceľ') || mat.includes('nerez')) boxKg = surf * 11.2;
+  else if (mat.includes('plech')) boxKg = surf * 6.4;
+  else boxKg = Math.max(1.4, surf * 3.8);
+
+  const allItems = (proj.sheets || []).flatMap(sh => sh.items || []);
+  const totalTe = allItems.reduce((acc, it) => acc + calcItemTe(it), 0);
+  const totalKg = boxKg + totalTe * 0.135 + 0.35;
+  return `${totalKg.toFixed(1).replace('.', ',')} kg`;
+}
+
+/* Výpočet max. prípustnej impedancie poruchovej slučky Zs podľa STN 33 2000-4-41 (s koeficientom 2/3 pre oteplenie vodičov) */
+function calcMaxAllowedZs(it) {
+  const cur = Number(it.current) || 16;
+  const crv = String(it.curve || 'B').toUpperCase();
+  const mult = crv === 'C' ? 10 : (crv === 'D' ? 20 : (it.kind === 'MPCB' ? 12 : 5));
+  const ia = cur * mult;
+  const zsMaxNorm = 230 / ia;
+  const zsSafe = (2 / 3) * zsMaxNorm;
+  return `${zsSafe.toFixed(2).replace('.', ',')} Ω (norma ≤ ${zsMaxNorm.toFixed(2).replace('.', ',')} Ω)`;
+}
 
 function getSavedMeterDefaults() {
   try {
-    const raw = localStorage.getItem('hc_default_meter_info');
+    const raw = localStorage.getItem('hc_default_meter_v2');
     if (raw) return JSON.parse(raw);
   } catch (_) {}
   return {
-    meterModel: 'Multifunkčný merací prístroj revízneho technika (EN 61557)',
+    meterModel: 'Multifunkčný merací prístroj (podľa STN EN 61557)',
     meterSn: 'S/N: —',
     meterCalib: 'Platná kalibrácia',
-    signerName: 'Konateľ spoločnosti — HelMcore s. r. o. (§ 23)'
+    signerName: 'Marián Hutník',
+    signerRole: 'Konateľ / Zodpovedný zástupca (§ 23)',
+    certNo: '§ 23 vyhl. č. 508/2009 Z. z.',
+    authNo: 'Oprávnenie VTZ elektrické v rozsahu E2/A'
   };
 }
 
 function saveMeterDefaultsFromProject() {
   if (!project?.passport) return;
   const pp = project.passport;
-  localStorage.setItem('hc_default_meter_info', JSON.stringify({
+  localStorage.setItem('hc_default_meter_v2', JSON.stringify({
     meterModel: pp.meterModel || '',
     meterSn: pp.meterSn || '',
     meterCalib: pp.meterCalib || '',
-    signerName: pp.signerName || ''
+    signerName: pp.signerName || '',
+    signerRole: pp.signerRole || '',
+    certNo: pp.certNo || '',
+    authNo: pp.authNo || ''
   }));
 }
 
@@ -3527,46 +3610,93 @@ function ensurePassportFields(p) {
   if (pp.standardOverride === undefined) pp.standardOverride = '';
   if (pp.iccOverride === undefined) pp.iccOverride = '';
   if (pp.protClassOverride === undefined) pp.protClassOverride = '';
+  if (pp.weightOverride === undefined) pp.weightOverride = '';
   if (pp.uiVolt === undefined) pp.uiVolt = '500 V';
   if (pp.uimpKv === undefined) pp.uimpKv = '4 kV';
   if (pp.labelSize === undefined) pp.labelSize = '100x55';
 
+  if (pp.scopeDesc === undefined) {
+    pp.scopeDesc = 'Kompletná dielenská a výstupná kusová skúška zmontovaného rozvádzača NN vrátane vizuálnej kontroly, kontroly dotiahnutia spojov, merania izolačných odporov Riso vo vypnutom a zapnutom stave (L–PE, N–PE, L–N), spojitosti ochranného pospojovania PE a funkčnej skúšky prístrojov.';
+  }
   if (pp.meterModel === undefined) pp.meterModel = defM.meterModel;
   if (pp.meterSn === undefined) pp.meterSn = defM.meterSn;
   if (pp.meterCalib === undefined) pp.meterCalib = defM.meterCalib;
   if (pp.ambTempTest === undefined) pp.ambTempTest = '21 °C';
   if (pp.ambHumTest === undefined) pp.ambHumTest = '45 %';
+
   if (pp.signerName === undefined) pp.signerName = defM.signerName;
-  if (pp.authScope === undefined) pp.authScope = 'Oprávnenie VTZ elektrické v rozsahu E2/A • § 23 vyhl. č. 508/2009 Z. z.';
+  if (pp.signerRole === undefined) pp.signerRole = defM.signerRole;
+  if (pp.certNo === undefined) pp.certNo = defM.certNo;
+  if (pp.authNo === undefined) pp.authNo = defM.authNo;
+
+  // Sekcia 3 a 4
+  if (!pp.visualMap) pp.visualMap = {};
+  VISUAL_CHECKS_DEF.forEach(x => { if (pp.visualMap[x.id] === undefined) pp.visualMap[x.id] = x.def; });
+  if (pp.visualConclusion === undefined) pp.visualConclusion = 'VYHOVUJE — bez zistených vizuálnych a mechanických nedostatkov.';
+
+  if (!pp.wiringMap) pp.wiringMap = {};
+  WIRING_CHECKS_DEF.forEach(x => { if (pp.wiringMap[x.id] === undefined) pp.wiringMap[x.id] = x.def; });
+  if (pp.wiringConclusion === undefined) pp.wiringConclusion = 'VYHOVUJE — všetky spoje sú riadne dotiahnuté a zapojenie zodpovedá dokumentácii.';
+
+  // Sekcia 5.1 Riso (Hlavné zbernice VYP/ZAP + jednotlivé obvody!)
+  if (pp.risoUsk === undefined) pp.risoUsk = '500 V DC';
+  if (!pp.risoBusOff) pp.risoBusOff = { lpe: '> 500 MΩ', npe: '> 500 MΩ', ln: '> 500 MΩ', ll: '> 500 MΩ', res: 'VYHOVUJE' };
+  if (!pp.risoBusOn)  pp.risoBusOn  = { lpe: '> 500 MΩ', npe: '> 500 MΩ', ln: '> 500 MΩ', ll: '> 500 MΩ', res: 'VYHOVUJE' };
+  if (!pp.risoCircuits) pp.risoCircuits = {};
+  if (pp.risoConclusion === undefined) pp.risoConclusion = 'VYHOVUJE — namerané izolačné odpory vo vypnutom aj zapnutom stave vysoko prekračujú požiadavku normy (min. ≥ 1,0 MΩ).';
+
+  // Sekcia 5.2 Spojitosť PE
+  const isClass2 = String(p.supply?.boardMat || '').toLowerCase().includes('plast') && !String(p.supply?.boardMat || '').toLowerCase().includes('plech');
+  if (!pp.peMap) pp.peMap = {};
+  PE_CONTINUITY_DEF.forEach(x => {
+    if (!pp.peMap[x.id]) {
+      const naPlast = isClass2 && (x.id === 'pe2' || x.id === 'pe3');
+      pp.peMap[x.id] = { ohm: naPlast ? 'N/A (plast Tr. II)' : x.defOhm, res: x.defRes };
+    }
+  });
+  if (pp.peConclusion === undefined) pp.peConclusion = 'VYHOVUJE — prechodový odpor ochranného pospojovania PE je v celom rozsahu ≤ 0,1 Ω.';
+
+  // Sekcia 5.3 Impedancia slučky Zs
+  if (pp.zsTestMode === undefined) pp.zsTestMode = 'WORKSHOP'; // 'WORKSHOP' | 'ONSITE'
+  if (!pp.zsCircuits) pp.zsCircuits = {};
+  if (pp.zsConclusion === undefined) pp.zsConclusion = 'Pri dielenskej kusovej skúške mimo siete sa impedancia slučky Zs nemeria — overuje sa pri východiskovej OPaOS na mieste inštalácie (STN 33 2000-6).';
+
+  // Sekcia 5.4 Prúdové chrániče RCD
+  if (!pp.rcdTests) pp.rcdTests = {};
+  if (pp.rcdConclusion === undefined) pp.rcdConclusion = 'VYHOVUJE — všetky osadené prúdové chrániče spoľahlivo vybavujú v normových časoch.';
+
+  // Sekcia 6, 7, 9
+  if (!pp.funcMap) pp.funcMap = {};
+  FUNC_CHECKS_DEF.forEach(x => { if (pp.funcMap[x.id] === undefined) pp.funcMap[x.id] = x.def; });
+  if (pp.funcConclusion === undefined) pp.funcConclusion = 'VYHOVUJE — všetky spínacie, istiace a ovládacie prvky plnia požadovanú funkciu.';
+  if (pp.overallResult === undefined) pp.overallResult = 'VYHOVUJE';
+  if (pp.overallNotes === undefined) pp.overallNotes = 'Rozvádzač je kompletne zmontovaný, označený výrobným štítkom CE a bezpečný na uvedenie do prevádzky po vykonaní východiskovej OPaOS.';
+
+  if (pp.clientRepName === undefined) pp.clientRepName = '';
+  if (pp.clientRepRole === undefined) pp.clientRepRole = 'Objednávateľ / Zástupca stavby';
+  if (pp.handoverDate === undefined) pp.handoverDate = '';
 
   if (pp.opaosDate === undefined) pp.opaosDate = '';
   if (pp.opaosReportNo === undefined) pp.opaosReportNo = '';
   if (pp.opaosIntervalYears === undefined) pp.opaosIntervalYears = 5;
   if (pp.opaosNextCustom === undefined) pp.opaosNextCustom = '';
   if (pp.publishedAt === undefined) pp.publishedAt = '';
-
-  if (!pp.testVals) pp.testVals = {};
-  if (!pp.testRes) pp.testRes = {};
-  ROUTINE_TESTS_SPEC.forEach(t => {
-    if (pp.testVals[t.id] === undefined) pp.testVals[t.id] = (pp.checks && pp.checks[t.id]) ? pp.checks[t.id] : t.defVal;
-    if (pp.testRes[t.id] === undefined) pp.testRes[t.id] = t.defRes;
-  });
 }
 
-const _baseCreateBlank = createBlankProject;
+const _prevCreateBlank = createBlankProject;
 createBlankProject = function() {
-  const p = _baseCreateBlank();
+  const p = _prevCreateBlank();
   ensurePassportFields(p);
   return p;
 };
 ensurePassportFields(project);
 
-const _baseInsertNoark = insertNoarkItem;
+const _prevInsertNoark = insertNoarkItem;
 insertNoarkItem = function(catId) {
   if (project.activeTab === 'routine_doc' || project.activeTab === 'eu_label_doc') {
     project.activeTab = project.sheets[0].id;
   }
-  return _baseInsertNoark(catId);
+  return _prevInsertNoark(catId);
 };
 
 function computeLiveNameplateData(proj) {
@@ -3599,7 +3729,7 @@ function computeLiveNameplateData(proj) {
 
   const mnt = String(s.boardMount || '').toUpperCase();
   let autoStd = 'STN EN IEC 61439-1, STN EN IEC 61439-3';
-  let autoSubType = 'DBO (rozvodnica pre laikov)';
+  let autoSubType = 'DBO (domový / bytový)';
   if (mnt.includes('PRIEMYSELNÝ') || inA > 250) {
     autoStd = 'STN EN IEC 61439-1, STN EN IEC 61439-2';
     autoSubType = 'PSC (výkonový / priemyselný)';
@@ -3616,6 +3746,9 @@ function computeLiveNameplateData(proj) {
   const isAllInsulated = (matLow.includes('plast') || matLow.includes('poly') || matLow.includes('abs')) && !matLow.includes('plech') && !matLow.includes('oceľ') && !matLow.includes('nerez');
   const autoClass = isAllInsulated ? 'II' : 'I';
   const protClass = (pp.protClassOverride && pp.protClassOverride.trim() !== '') ? pp.protClassOverride.trim() : autoClass;
+
+  const autoWeightKg = estimateBoardWeightKg(proj);
+  const weightKg = (pp.weightOverride && pp.weightOverride.trim() !== '') ? pp.weightOverride.trim() : autoWeightKg;
 
   const unText = s.phaseSystem === '1F_230' ? '1× 230 V ~ 50 Hz' : '3× 230/400 V ~ 50 Hz';
   const sheetEarths = Array.from(new Set((proj.sheets || []).map(sh => sh.earthing || s.earthing).filter(Boolean)));
@@ -3645,12 +3778,13 @@ function computeLiveNameplateData(proj) {
 
   const baseUrl = window.location.origin + window.location.pathname;
   const qrUrl = `${baseUrl}?pas=${encodeURIComponent(pp.slug)}`;
-  const allPassed = ROUTINE_TESTS_SPEC.every(t => !String(pp.testRes[t.id] || 'VYHOVUJE').toUpperCase().includes('NEVYHOV'));
+  const allPassed = pp.overallResult !== 'NEVYHOVUJE';
 
   return {
     typeDesignation, autoSubType, serialNo, protocolNo, declNo,
     inA, rdf, icc, autoIcc, unText, uiVolt: pp.uiVolt || '500 V', uimpKv: pp.uimpKv || '4 kV',
     earthing, ip: s.boardIp || 'IP30', protClass, autoClass,
+    weightKg, autoWeightKg,
     standards, autoStd, mfgDate: m.date || new Date().toLocaleDateString('sk-SK'),
     enclosureDesc: `${s.boardBrand || ''} ${s.boardSeries || ''} (${totalTe}/${s.boardModules || 36} TE)`.trim(),
     enclosureFull: `${s.boardBrand || ''} ${s.boardSeries || ''} • ${s.boardMount || ''} (${s.widthMm || 360}×${s.heightMm || 590}×${s.depthMm || 100} mm • ${s.boardMat || ''})`.trim(),
@@ -3700,13 +3834,14 @@ function makeCeAndClassSvg(protClass) {
   `;
 }
 
+/* Výrobný štítok rozvádzača (teraz obsahuje aj Hmotnosť [kg] a opravené kontakty HelMcore!) */
 function renderNameplateCardHtml(np, exactMm = false) {
   const dims = {
-    '100x55': { w: '100mm', h: '55mm', pxW: '630px', pxH: '325px' },
-    '90x45':  { w: '90mm',  h: '45mm', pxW: '580px', pxH: '295px' },
-    '75x40':  { w: '75mm',  h: '40mm', pxW: '520px', pxH: '275px' },
-    '120x65': { w: '120mm', h: '65mm', pxW: '700px', pxH: '360px' }
-  }[np.labelSize] || { w: '100mm', h: '55mm', pxW: '630px', pxH: '325px' };
+    '100x55': { w: '100mm', h: '55mm', pxW: '640px', pxH: '330px' },
+    '90x45':  { w: '90mm',  h: '45mm', pxW: '585px', pxH: '300px' },
+    '75x40':  { w: '75mm',  h: '40mm', pxW: '525px', pxH: '280px' },
+    '120x65': { w: '120mm', h: '65mm', pxW: '710px', pxH: '365px' }
+  }[np.labelSize] || { w: '100mm', h: '55mm', pxW: '640px', pxH: '330px' };
 
   const sizeStyle = exactMm
     ? `width:${dims.w};height:${dims.h};font-size:8px;`
@@ -3726,9 +3861,9 @@ function renderNameplateCardHtml(np, exactMm = false) {
 
       <div class="hc-np-mid">
         <div class="hc-np-mfg">
-          <div style="font-size:6.8px;color:#94a3b8;font-weight:700;letter-spacing:0.5px;">VÝROBCA ROZVÁDZAČA NN:</div>
-          <div style="font-size:11px;font-weight:900;letter-spacing:0.3px;">HelMcore s. r. o.</div>
-          <div style="font-size:7.4px;color:#cbd5e1;">Sokolovská 178/10, 040 11 Košice • IČO: 57475393 • www.helmcore.sk</div>
+          <div style="font-size:6.6px;color:#94a3b8;font-weight:700;letter-spacing:0.4px;">VÝROBCA ROZVÁDZAČA NN:</div>
+          <div style="font-size:10.8px;font-weight:900;letter-spacing:0.3px;">HelMcore s. r. o. &nbsp;<span style="font-size:8px;font-weight:700;color:#38bdf8;">Tel.: 0919 261 298</span></div>
+          <div style="font-size:7.2px;color:#cbd5e1;">Sokolovská 178/10, 040 11 Košice • IČO: 57475393 • www.helmcore.sk</div>
         </div>
 
         <div class="hc-np-grid">
@@ -3738,7 +3873,7 @@ function renderNameplateCardHtml(np, exactMm = false) {
           <div class="hc-np-cell"><span class="hc-np-lbl">Skratová odolnosť Icc</span><span class="hc-np-val">${esc(np.icc)}</span></div>
           <div class="hc-np-cell"><span class="hc-np-lbl">Menovité napätie Un / Ui</span><span class="hc-np-val">${esc(np.unText)} (${esc(np.uiVolt)})</span></div>
           <div class="hc-np-cell"><span class="hc-np-lbl">Sústava / Krytie / Trieda</span><span class="hc-np-val">${esc(np.earthing)} • ${esc(np.ip)} • Tr. ${esc(np.protClass)}</span></div>
-          <div class="hc-np-cell"><span class="hc-np-lbl">Skriňa / Vodiče</span><span class="hc-np-val" style="font-size:8.2px;">${esc(trunc(np.enclosureDesc, 26))}</span></div>
+          <div class="hc-np-cell"><span class="hc-np-lbl">Hmotnosť rozvádzača</span><span class="hc-np-val">${esc(np.weightKg)}</span></div>
           <div class="hc-np-cell"><span class="hc-np-lbl">Dátum výroby</span><span class="hc-np-val">${esc(np.mfgDate)}</span></div>
         </div>
 
@@ -3748,11 +3883,11 @@ function renderNameplateCardHtml(np, exactMm = false) {
       <div class="hc-np-right">
         <div class="hc-np-logo-box">
           <img src="${LOGO_DATA_URL}" alt="HelMcore" onerror="this.style.display='none'" />
-          <div style="font-size:7.8px;font-weight:900;color:#f8fafc;letter-spacing:0.5px;">HELMCORE</div>
+          <div style="font-size:7.6px;font-weight:900;color:#f8fafc;letter-spacing:0.5px;">HELMCORE</div>
         </div>
         <div>
           ${makeCeAndClassSvg(np.protClass)}
-          <div style="font-size:6.6px;font-weight:700;color:#475569;">Uimp = ${esc(np.uimpKv)}</div>
+          <div style="font-size:6.5px;font-weight:700;color:#475569;">Uimp = ${esc(np.uimpKv)}</div>
         </div>
         <div style="width:100%;background:${np.allPassed ? '#dcfce7' : '#fee2e2'};border:1px solid ${np.allPassed ? '#16a34a' : '#dc2626'};border-radius:3px;padding:3px 2px;font-size:7.2px;font-weight:900;color:${np.allPassed ? '#15803d' : '#b91c1c'};">
           KUSOVÁ SKÚŠKA<br/>${np.allPassed ? '✔ VYHOVEL' : '✖ KONTROLA'}
@@ -3765,7 +3900,7 @@ function renderNameplateCardHtml(np, exactMm = false) {
 function updPassportField(key, val, rerender = false) {
   ensurePassportFields(project);
   project.passport[key] = val;
-  if (['meterModel', 'meterSn', 'meterCalib', 'signerName'].includes(key)) {
+  if (['meterModel', 'meterSn', 'meterCalib', 'signerName', 'signerRole', 'certNo', 'authNo'].includes(key)) {
     saveMeterDefaultsFromProject();
   }
   saveLocal();
@@ -3776,17 +3911,45 @@ function updPassportField(key, val, rerender = false) {
   }
 }
 
-function updRoutineTestVal(id, val) {
+function updSubMap(mapName, key, val) {
   ensurePassportFields(project);
-  project.passport.testVals[id] = val;
+  project.passport[mapName][key] = val;
   saveLocal();
 }
 
-function updRoutineTestRes(id, val) {
+function updRisoBus(which, field, val) {
   ensurePassportFields(project);
-  project.passport.testRes[id] = val;
+  project.passport[which][field] = val;
   saveLocal();
-  renderCanvas();
+}
+
+function updRisoCircuit(itemId, field, val) {
+  ensurePassportFields(project);
+  if (!project.passport.risoCircuits[itemId]) {
+    project.passport.risoCircuits[itemId] = { state: 'Vyp. / Zap. stav', lpe: '> 500 MΩ', npe: '> 500 MΩ', ln: '> 500 MΩ', res: 'VYHOVUJE' };
+  }
+  project.passport.risoCircuits[itemId][field] = val;
+  saveLocal();
+}
+
+function updPeRoute(id, field, val) {
+  ensurePassportFields(project);
+  project.passport.peMap[id][field] = val;
+  saveLocal();
+}
+
+function updZsCircuit(itemId, field, val) {
+  ensurePassportFields(project);
+  if (!project.passport.zsCircuits[itemId]) project.passport.zsCircuits[itemId] = { zs: '0,35 Ω', res: 'VYHOVUJE' };
+  project.passport.zsCircuits[itemId][field] = val;
+  saveLocal();
+}
+
+function updRcdTest(itemId, field, val) {
+  ensurePassportFields(project);
+  if (!project.passport.rcdTests[itemId]) project.passport.rcdTests[itemId] = { t1: '18 ms', t5: '9 ms', btn: 'Funkčné', res: 'VYHOVUJE' };
+  project.passport.rcdTests[itemId][field] = val;
+  saveLocal();
 }
 
 function printSticker1to1() {
@@ -3812,11 +3975,32 @@ function printSticker1to1() {
   }, 200);
 }
 
-/* Zostaví kompletný, ale prísne anonymizovaný balík pre QR Pas (Štítok + Schéma + Kusová skúška + EÚ Vyhlásenie + Dátum ďalšej OPaOS) */
+function printRoutineElaboratA4() {
+  const pageOverride = document.createElement('style');
+  pageOverride.textContent = `@media print { @page { size: A4 portrait; margin: 10mm; } }`;
+  document.head.appendChild(pageOverride);
+  document.body.classList.add('hc-a4-elaborat-mode');
+  setTimeout(() => {
+    window.print();
+    document.body.classList.remove('hc-a4-elaborat-mode');
+    pageOverride.remove();
+  }, 200);
+}
+
+/* Zber všetkých osadených obvodov a chráničov pre automatické tabuľky 5.1, 5.3 a 5.4 */
+function collectTestableItems(proj) {
+  const all = (proj.sheets || []).flatMap(sh => sh.items || []);
+  const risoItems = all.filter(it => !['PEN_SPLIT', 'EARTH_ONLY', 'SPD'].includes(it.kind));
+  const zsItems = all.filter(it => !it.isIncoming && ['MCB', 'RCBO', 'MPCB'].includes(it.kind));
+  const rcdItems = all.filter(it => ['RCD', 'RCBO'].includes(it.kind));
+  return { risoItems, zsItems, rcdItems };
+}
+
 function buildSanitizedPublicPayload() {
   ensurePassportFields(project);
   const np = computeLiveNameplateData(project);
   const pp = project.passport;
+  const { risoItems, zsItems, rcdItems } = collectTestableItems(project);
 
   const cleanSheets = project.sheets.map(sh => ({
     id: sh.id,
@@ -3829,22 +4013,46 @@ function buildSanitizedPublicPayload() {
     slug: np.slug,
     boardName: project.meta.boardName || 'ROZVÁDZAČ',
     nameplate: np,
-    meterInfo: {
-      meterModel: pp.meterModel || '',
-      meterSn: pp.meterSn || '',
-      meterCalib: pp.meterCalib || '',
-      ambTempTest: pp.ambTempTest || '21 °C',
-      ambHumTest: pp.ambHumTest || '45 %',
-      signerName: pp.signerName || 'HelMcore s. r. o.',
-      authScope: pp.authScope || 'Oprávnenie E2/A'
+    protocolFull: {
+      scopeDesc: pp.scopeDesc,
+      meterModel: pp.meterModel,
+      meterSn: pp.meterSn,
+      meterCalib: pp.meterCalib,
+      ambTempTest: pp.ambTempTest,
+      ambHumTest: pp.ambHumTest,
+      visualRows: VISUAL_CHECKS_DEF.map(x => ({ label: x.label, val: pp.visualMap[x.id] || x.def })),
+      visualConclusion: pp.visualConclusion,
+      wiringRows: WIRING_CHECKS_DEF.map(x => ({ label: x.label, val: pp.wiringMap[x.id] || x.def })),
+      wiringConclusion: pp.wiringConclusion,
+      risoUsk: pp.risoUsk,
+      risoBusOff: pp.risoBusOff,
+      risoBusOn: pp.risoBusOn,
+      risoCircuitRows: risoItems.map(it => {
+        const c = pp.risoCircuits[it.id] || { state: 'Vyp. / Zap. stav', lpe: '> 500 MΩ', npe: '> 500 MΩ', ln: '> 500 MΩ', res: 'VYHOVUJE' };
+        return { tag: it.tag, circuit: it.circuit, ...c };
+      }),
+      risoConclusion: pp.risoConclusion,
+      peRows: PE_CONTINUITY_DEF.map(x => ({ route: x.route, ...(pp.peMap[x.id] || { ohm: x.defOhm, res: x.defRes }) })),
+      peConclusion: pp.peConclusion,
+      zsTestMode: pp.zsTestMode,
+      zsRows: zsItems.map(it => {
+        const z = pp.zsCircuits[it.id] || { zs: pp.zsTestMode === 'ONSITE' ? '0,35 Ω' : 'Overí OPaOS na stavbe', res: 'VYHOVUJE' };
+        return { tag: it.tag, rating: formatRatingShort(it), circuit: it.circuit, maxZs: calcMaxAllowedZs(it), measured: pp.zsTestMode === 'ONSITE' ? z.zs : 'Overí OPaOS na mieste', res: z.res };
+      }),
+      zsConclusion: pp.zsConclusion,
+      rcdRows: rcdItems.map(it => {
+        const r = pp.rcdTests[it.id] || { t1: '18 ms', t5: '9 ms', btn: 'Funkčné', res: 'VYHOVUJE' };
+        return { tag: it.tag, spec: `${it.current}A / ${it.sens || '30mA'} (Typ ${it.rcdType || 'A'})`, ...r };
+      }),
+      rcdConclusion: pp.rcdConclusion,
+      funcRows: FUNC_CHECKS_DEF.map(x => ({ label: x.label, val: pp.funcMap[x.id] || x.def })),
+      funcConclusion: pp.funcConclusion,
+      overallResult: pp.overallResult,
+      overallNotes: pp.overallNotes,
+      signerName: pp.signerName,
+      signerRole: pp.signerRole,
+      authNo: pp.authNo
     },
-    routineTests: ROUTINE_TESTS_SPEC.map(t => ({
-      clause: t.clause,
-      title: t.title,
-      req: t.req,
-      measured: pp.testVals[t.id] || t.defVal,
-      result: pp.testRes[t.id] || t.defRes
-    })),
     schematicContext: {
       mode: project.mode || '1P',
       showWireMarks: project.showWireMarks !== false,
@@ -3897,14 +4105,14 @@ async function publishQrPassportToSupabase(silent = false) {
 
   const pubRes = await db.from('switchboard_public_passports').upsert(pubRow, { onConflict: 'slug' });
   if (pubRes.error) {
-    if (!silent) alert('Chýba tabuľka switchboard_public_passports v Supabase (spusti SQL príkaz z predošlej správy): ' + pubRes.error.message);
+    if (!silent) alert('Chyba uloženia QR pasu: ' + pubRes.error.message);
     return false;
   }
 
   project.passport.publishedAt = new Date().toLocaleString('sk-SK');
   saveLocal();
   if (project.activeTab === 'routine_doc' || project.activeTab === 'eu_label_doc') renderCanvas();
-  if (!silent) alert('✔ Kompletný projekt, Kusová skúška, EÚ Vyhlásenie aj QR Digitálny pas boli uložené do Supabase!');
+  if (!silent) alert('✔ Kompletný elaborát Kusovej skúšky (1–9), Štítok s váhou aj QR Digitálny pas boli uložené do Supabase!');
   return true;
 }
 
@@ -3922,116 +4130,378 @@ function openQrPreviewWindow() {
   window.open(np.qrUrl, '_blank');
 }
 
-/* ============================================================================
-   LISTINA A: PROTOKOL O KUSOVEJ SKÚŠKE ROZVÁDZAČA NN (STN EN IEC 61439-1, čl. 11)
-============================================================================ */
-function buildRoutineTestDocHtml(pageNum, totalPages) {
-  ensurePassportFields(project);
-  const np = computeLiveNameplateData(project);
-  const pp = project.passport;
-
-  const rowsHtml = ROUTINE_TESTS_SPEC.map(t => {
-    const curRes = pp.testRes[t.id] || t.defRes;
-    const isOk = !curRes.toUpperCase().includes('NEVYHOV');
-    return `
-      <tr>
-        <td style="text-align:center;font-weight:800;width:48px;">${esc(t.clause)}</td>
-        <td style="width:270px;"><strong>${esc(t.title)}</strong><div style="font-size:9px;color:#475569;">Požiadavka: ${esc(t.req)}</div></td>
-        <td><input class="doc-inp" style="font-size:10.5px;" value="${escAttr(pp.testVals[t.id] || t.defVal)}" oninput="updRoutineTestVal('${t.id}', this.value)" /></td>
-        <td style="width:115px;">
-          <select class="doc-inp" style="font-weight:800;color:${isOk ? '#15803d' : '#b91c1c'};" onchange="updRoutineTestRes('${t.id}', this.value)">
-            <option value="VYHOVUJE" ${curRes === 'VYHOVUJE' ? 'selected' : ''}>VYHOVUJE</option>
-            <option value="NA (Trieda II)" ${curRes === 'NA (Trieda II)' ? 'selected' : ''}>N/A (Tr. II)</option>
-            <option value="NEVYHOVUJE" ${curRes === 'NEVYHOVUJE' ? 'selected' : ''}>NEVYHOVUJE</option>
-          </select>
-        </td>
-      </tr>
-    `;
-  }).join('');
-
+function buildHelMcoreDocHeaderHtml(title, subtitle, pageNum, totalPages, rightExtraHtml = '') {
   return `
-    <div class="a3-page cover-page">
-      <div class="cover-inner">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f172a;padding-bottom:7px;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="${LOGO_DATA_URL}" alt="HelMcore" style="width:46px;height:46px;object-fit:contain;background:#0b1120;padding:3px;border-radius:5px;" onerror="this.style.display='none'" />
         <div>
-          <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:7px 12px;border-radius:6px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
-            <div style="font-size:11.5px;color:#bae6fd;">
-              🧪 <strong>Protokol o kusovej skúške (čl. 11)</strong> — Merací prístroj sa automaticky pamätá aj pre ďalšie zákazky.
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">💾 Uložiť do Supabase &amp; QR Pasu</button>
-              <button class="btn btn-primary" onclick="window.print()">🖨️ Tlač tohto listu</button>
-            </div>
-          </div>
-
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <img src="${LOGO_DATA_URL}" alt="Logo" style="width:46px;height:46px;object-fit:contain;" onerror="this.style.display='none'" />
-              <div>
-                <div style="font-size:17px;font-weight:800;">PROTOKOL O KUSOVEJ SKÚŠKE ROZVÁDZAČA NN</div>
-                <div style="font-size:11px;color:#334155;">Podľa STN EN IEC 61439-1 (článok 11) • ${esc(np.standards)}</div>
-              </div>
-            </div>
-            <div style="text-align:right;font-size:11.5px;">
-              <strong>List ${String(pageNum).padStart(2,'0')} / ${String(totalPages).padStart(2,'0')}</strong><br/>
-              Evid. č. protokolu: <input class="doc-inp" style="width:120px;display:inline-block;font-weight:800;" placeholder="${escAttr(np.protocolNo)}" value="${escAttr(pp.protocolNo)}" oninput="updPassportField('protocolNo', this.value)" />
-            </div>
-          </div>
-
-          <!-- 1. Identifikácia výrobcu, rozvádzača a meracieho prístroja -->
-          <div style="display:grid;grid-template-columns:1.15fr 1fr;gap:10px;margin-top:8px;">
-            <table class="cover-table" style="margin-top:0;font-size:10.5px;">
-              <tr><th style="width:145px;">Výrobca rozvádzača</th><td><strong>HelMcore s. r. o.</strong>, Sokolovská 178/10, 040 11 Košice, IČO: 57475393</td></tr>
-              <tr><th>Oprávnenie výrobcu</th><td><input class="doc-inp" value="${escAttr(pp.authScope)}" oninput="updPassportField('authScope', this.value)" /></td></tr>
-              <tr><th>Typ / Označenie &amp; S/N</th><td><strong>${esc(np.typeDesignation)}</strong> &nbsp;|&nbsp; Výr. č. (S/N): <strong>${esc(np.serialNo)}</strong></td></tr>
-              <tr><th>Stavba / Odberateľ</th><td>${esc(project.meta.projectName)} — ${esc(project.meta.investor)}</td></tr>
-              <tr><th>Základná skriňa</th><td>${esc(np.enclosureFull)}</td></tr>
-            </table>
-
-            <table class="cover-table" style="margin-top:0;font-size:10.5px;">
-              <tr><th style="width:150px;">Parametre rozvádzača</th><td><strong>${esc(np.unText)}</strong> • InA = <strong>${np.inA} A</strong> (RDF ${esc(np.rdf)}) • <strong>${esc(np.earthing)}</strong> • <strong>${esc(np.ip)}</strong> • Tr. <strong>${esc(np.protClass)}</strong> • Icc = <strong>${esc(np.icc)}</strong></td></tr>
-              <tr><th>Oteplenie (čl. 10.10)</th><td>Vnútorné vodiče <strong>${esc(np.wiringCya)}</strong> • Výpočet: <strong>${esc(np.thermalSummary)}</strong></td></tr>
-              <tr><th>Merací prístroj</th><td><input class="doc-inp" value="${escAttr(pp.meterModel)}" oninput="updPassportField('meterModel', this.value)" /></td></tr>
-              <tr><th>S/N prístroja &amp; Kalibrácia</th><td style="display:flex;gap:4px;"><input class="doc-inp" placeholder="Výr. č. prístroja" value="${escAttr(pp.meterSn)}" oninput="updPassportField('meterSn', this.value)" /><input class="doc-inp" placeholder="Kalibrácia do" value="${escAttr(pp.meterCalib)}" oninput="updPassportField('meterCalib', this.value)" /></td></tr>
-              <tr><th>Podmienky skúšky</th><td style="display:flex;gap:6px;align-items:center;">Teplota: <input class="doc-inp" style="width:65px;" value="${escAttr(pp.ambTempTest)}" oninput="updPassportField('ambTempTest', this.value)" /> Vlhkosť: <input class="doc-inp" style="width:65px;" value="${escAttr(pp.ambHumTest)}" oninput="updPassportField('ambHumTest', this.value)" /></td></tr>
-            </table>
-          </div>
-
-          <!-- 2. Tabuľka skúšok čl. 11.2 až 11.10 -->
-          <table class="cover-table" style="font-size:10px;margin-top:8px;">
-            <thead>
-              <tr>
-                <th style="width:48px;text-align:center;">Čl.</th>
-                <th style="width:270px;">Kontrolovaný a meraný úkon kusovej skúšky</th>
-                <th>Zistený stav / Nameraná hodnota</th>
-                <th style="width:115px;">Výsledok</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-          <div style="font-size:9px;color:#475569;margin-top:4px;">
-            * Poznámka k čl. 11.9: Pri rozvádzačoch s menovitým prúdom istenia do 250 A sú dielektrické vlastnosti overené meraním izolačného odporu pri 500 V DC (min. 1000 Ω/V) s odpojenými zvodičmi prepätia SPD.
+          <div style="font-size:15.5px;font-weight:900;color:#0f172a;">${title}</div>
+          <div style="font-size:10px;color:#334155;font-weight:600;">${subtitle}</div>
+          <div style="font-size:9.2px;color:#475569;margin-top:1px;">
+            <strong>HelMcore s. r. o.</strong> • Sokolovská 178/10, 040 11 Košice • IČO: 57 475 393 • DIČ: 2122766954 • IČ DPH: SK2122766954 • E-mail: helmcore.29@gmail.com • Tel.: 0919 261 298
           </div>
         </div>
-
-        <table class="cover-table" style="margin-top:6px;font-size:10.5px;">
-          <tr>
-            <td style="width:58%;">
-              <strong>Celkové vyhodnotenie kusovej skúšky:</strong><br/>
-              Rozvádzač <strong>${esc(np.typeDesignation)} (S/N: ${esc(np.serialNo)})</strong> <strong style="color:${np.allPassed ? '#15803d' : '#b91c1c'};">${np.allPassed ? 'VYHOVEL' : 'NEVYHOVEL'}</strong> požiadavkám čl. 11 normy <strong>${esc(np.standards)}</strong> a je bezpečný pre uvedenie do prevádzky po vykonaní východiskovej OPaOS na mieste inštalácie (STN 33 2000-6).
-            </td>
-            <td style="width:42%;">
-              <strong>Skúšku vykonal:</strong> <input class="doc-inp" style="width:230px;display:inline-block;" value="${escAttr(pp.signerName)}" oninput="updPassportField('signerName', this.value)" /><br/>
-              <div style="margin-top:10px;">V Košiciach, dňa <strong>${esc(np.mfgDate)}</strong> &nbsp;|&nbsp; Podpis a pečiatka: ...........................</div>
-            </td>
-          </tr>
-        </table>
+      </div>
+      <div style="text-align:right;font-size:11px;white-space:nowrap;">
+        <strong>List ${String(pageNum).padStart(2,'0')} / ${String(totalPages).padStart(2,'0')}</strong><br/>
+        ${rightExtraHtml}
       </div>
     </div>
   `;
 }
 
 /* ============================================================================
-   LISTINA B: EÚ VYHLÁSENIE O ZHODE (CE) + VÝROBNÝ ŠTÍTOK 1:1 + EVIDENCIA TERMÍNU OPaOS
+   KOMPLETNÝ 3-STRANOVÝ PROTOKOL O KUSOVEJ SKÚŠKE (KAPITOLY 1 AŽ 9 PODĽA TVOJHO PDF!)
+============================================================================ */
+function buildRoutineTestDocHtml(startPageNum, totalPages) {
+  ensurePassportFields(project);
+  const np = computeLiveNameplateData(project);
+  const pp = project.passport;
+  const is3F = project.supply.phaseSystem !== '1F_230';
+  const { risoItems, zsItems, rcdItems } = collectTestableItems(project);
+
+  // --- STRANA 1 KUSOVEJ SKÚŠKY: KAPITOLY 1, 2, 3, 4 ---
+  const visRowsHtml = VISUAL_CHECKS_DEF.map((x, idx) => `
+    <tr>
+      <td style="width:32px;text-align:center;font-weight:700;">3.${idx + 1}</td>
+      <td style="width:58%;">${esc(x.label)}</td>
+      <td><input class="doc-inp" style="font-size:10px;" value="${escAttr(pp.visualMap[x.id] || x.def)}" oninput="updSubMap('visualMap', '${x.id}', this.value)" /></td>
+    </tr>
+  `).join('');
+
+  const wirRowsHtml = WIRING_CHECKS_DEF.map((x, idx) => `
+    <tr>
+      <td style="width:32px;text-align:center;font-weight:700;">4.${idx + 1}</td>
+      <td style="width:58%;">${esc(x.label)}</td>
+      <td><input class="doc-inp" style="font-size:10px;" value="${escAttr(pp.wiringMap[x.id] || x.def)}" oninput="updSubMap('wiringMap', '${x.id}', this.value)" /></td>
+    </tr>
+  `).join('');
+
+  const page1Html = `
+    <div class="a3-page cover-page">
+      <div class="cover-inner">
+        <div>
+          <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;padding:7px 12px;border-radius:6px;margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:11.5px;color:#bae6fd;">
+              📘 <strong>Kompletný elaborát kusovej skúšky (Kapitoly 1 až 9 — 3 strany)</strong> • Všetky polia sú editovateľné a ukladajú sa do cloudu aj QR pasu.
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="printRoutineElaboratA4()">🖨️ Tlačiť elaborát Kusovej skúšky (A4 viac strán)</button>
+              <button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">💾 Uložiť do Supabase &amp; QR Pasu</button>
+            </div>
+          </div>
+
+          ${buildHelMcoreDocHeaderHtml(
+            'PROTOKOL O KUSOVEJ SKÚŠKE ROZVÁDZAČA NN (Časť 1/3)',
+            `Vyhotovený v zmysle požiadaviek ${esc(np.standards)} a STN 33 2000-6`,
+            startPageNum,
+            totalPages,
+            `Evid. č.: <input class="doc-inp" style="width:105px;display:inline-block;font-weight:800;" placeholder="${escAttr(np.protocolNo)}" value="${escAttr(pp.protocolNo)}" oninput="updPassportField('protocolNo', this.value)" />`
+          )}
+
+          <div class="hc-sec-hdr">1. VŠEOBECNÉ ÚDAJE O ROZVÁDZAČI</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <table class="cover-table" style="margin-top:0;font-size:10px;">
+              <tr><th style="width:165px;">Názov rozvádzača</th><td><strong>${esc(project.meta.boardName)}</strong></td></tr>
+              <tr><th>Typ / označenie rozvádzača</th><td><strong>${esc(np.typeDesignation)}</strong></td></tr>
+              <tr><th>Výrobca / zhotoviteľ</th><td><strong>HelMcore s. r. o.</strong>, Sokolovská 178/10, 040 11 Košice (IČO: 57475393)</td></tr>
+              <tr><th>Miesto inštalácie / Stavba</th><td>${esc(project.meta.projectName)} — ${esc(project.meta.siteAddress || '')}</td></tr>
+              <tr><th>Odberateľ / objednávateľ</th><td>${esc(project.meta.investor)} ${project.meta.investorAddress ? '(' + esc(project.meta.investorAddress) + ')' : ''}</td></tr>
+            </table>
+            <table class="cover-table" style="margin-top:0;font-size:10px;">
+              <tr><th style="width:165px;">Číslo projektu / zákazky</th><td><strong>${esc(project.meta.projectCode)}</strong> &nbsp;|&nbsp; Výrobné č. (S/N): <strong>${esc(np.serialNo)}</strong></td></tr>
+              <tr><th>Dátum kusovej skúšky</th><td><strong>${esc(np.mfgDate)}</strong> &nbsp;|&nbsp; Č. OPaOS: <strong>${esc(pp.opaosReportNo || 'vydá sa na stavbe')}</strong></td></tr>
+              <tr><th>Menovité el. parametre</th><td><strong>${esc(np.unText)}</strong>, InA = <strong>${np.inA} A</strong> (RDF ${esc(np.rdf)}), Sústava <strong>${esc(np.earthing)}</strong>, Icc = <strong>${esc(np.icc)}</strong></td></tr>
+              <tr><th>Skriňa / Krytie / Hmotnosť</th><td>${esc(np.enclosureFull)} • <strong>${esc(np.ip)}</strong> • Tr. <strong>${esc(np.protClass)}</strong> • Váha: <strong>${esc(np.weightKg)}</strong></td></tr>
+              <tr><th>Vnútorné vodiče &amp; Oteplenie</th><td>Vodiče <strong>${esc(np.wiringCya)}</strong> • Overenie oteplenia čl. 10.10: <strong>${esc(np.thermalSummary)}</strong></td></tr>
+            </table>
+          </div>
+
+          <div class="hc-sec-hdr">2. ROZSAH KUSOVEJ SKÚŠKY &amp; POUŽITÝ MERACÍ PRÍSTROJ</div>
+          <table class="cover-table" style="margin-top:0;font-size:10px;">
+            <tr>
+              <th style="width:165px;">Rozsah a predmet skúšky</th>
+              <td colspan="3"><input class="doc-inp" style="font-size:10px;" value="${escAttr(pp.scopeDesc)}" oninput="updPassportField('scopeDesc', this.value)" /></td>
+            </tr>
+            <tr>
+              <th>Merací prístroj</th>
+              <td><input class="doc-inp" style="font-size:10px;" value="${escAttr(pp.meterModel)}" oninput="updPassportField('meterModel', this.value)" /></td>
+              <th style="width:155px;">S/N, Kalibrácia &amp; Okolie</th>
+              <td style="display:flex;gap:4px;">
+                <input class="doc-inp" style="font-size:10px;" value="${escAttr(pp.meterSn)}" oninput="updPassportField('meterSn', this.value)" />
+                <input class="doc-inp" style="font-size:10px;" value="${escAttr(pp.meterCalib)}" oninput="updPassportField('meterCalib', this.value)" />
+                <input class="doc-inp" style="width:55px;font-size:10px;" value="${escAttr(pp.ambTempTest)}" oninput="updPassportField('ambTempTest', this.value)" />
+                <input class="doc-inp" style="width:50px;font-size:10px;" value="${escAttr(pp.ambHumTest)}" oninput="updPassportField('ambHumTest', this.value)" />
+              </td>
+            </tr>
+          </table>
+
+          <div class="hc-sec-hdr">3. VIZUÁLNA KONTROLA (STN EN IEC 61439-1, čl. 11.2 – 11.8)</div>
+          <table class="cover-table" style="margin-top:0;font-size:9.8px;">
+            <tbody>
+              ${visRowsHtml}
+              <tr style="background:#f0fdf4;"><td colspan="2"><strong>Záver vizuálnej kontroly:</strong></td><td><input class="doc-inp" style="font-weight:800;color:#15803d;font-size:10px;" value="${escAttr(pp.visualConclusion)}" oninput="updPassportField('visualConclusion', this.value)" /></td></tr>
+            </tbody>
+          </table>
+
+          <div class="hc-sec-hdr">4. KONTROLA ZAPOJENIA A ELEKTRICKÝCH SPOJOV</div>
+          <table class="cover-table" style="margin-top:0;font-size:9.8px;">
+            <tbody>
+              ${wirRowsHtml}
+              <tr style="background:#f0fdf4;"><td colspan="2"><strong>Záver kontroly zapojenia a elektrických spojov:</strong></td><td><input class="doc-inp" style="font-weight:800;color:#15803d;font-size:10px;" value="${escAttr(pp.wiringConclusion)}" oninput="updPassportField('wiringConclusion', this.value)" /></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // --- STRANA 2 KUSOVEJ SKÚŠKY: KAPITOLA 5.1 (PODROBNÉ MERANIE Riso VO VYP. AJ ZAP. STAVE) & 5.2 (SPOJITOSŤ PE) ---
+  const risoCircuitRowsHtml = risoItems.map((it, idx) => {
+    const c = pp.risoCircuits[it.id] || { state: 'Vyp. / Zap. bez záťaže', lpe: '> 500 MΩ', npe: '> 500 MΩ', ln: '> 500 MΩ', res: 'VYHOVUJE' };
+    return `
+      <tr>
+        <td style="text-align:center;font-weight:800;">${esc(it.tag)}</td>
+        <td><strong>${esc(trunc(it.circuit, 28))}</strong> <span style="color:#475569;font-size:9px;">(${esc(formatRatingShort(it))})</span></td>
+        <td><input class="doc-inp" style="font-size:9.8px;" value="${escAttr(c.state)}" oninput="updRisoCircuit('${it.id}', 'state', this.value)" /></td>
+        <td><input class="doc-inp" style="font-size:9.8px;text-align:center;font-weight:700;" value="${escAttr(c.lpe)}" oninput="updRisoCircuit('${it.id}', 'lpe', this.value)" /></td>
+        <td><input class="doc-inp" style="font-size:9.8px;text-align:center;font-weight:700;" value="${escAttr(c.npe)}" oninput="updRisoCircuit('${it.id}', 'npe', this.value)" /></td>
+        <td><input class="doc-inp" style="font-size:9.8px;text-align:center;font-weight:700;" value="${escAttr(c.ln)}" oninput="updRisoCircuit('${it.id}', 'ln', this.value)" /></td>
+        <td style="text-align:center;font-weight:800;color:#15803d;"><input class="doc-inp" style="font-size:9.8px;font-weight:800;color:#15803d;text-align:center;" value="${escAttr(c.res)}" oninput="updRisoCircuit('${it.id}', 'res', this.value)" /></td>
+      </tr>
+    `;
+  }).join('');
+
+  const peRowsHtml = PE_CONTINUITY_DEF.map((x, idx) => {
+    const r = pp.peMap[x.id] || { ohm: x.defOhm, res: x.defRes };
+    return `
+      <tr>
+        <td style="width:36px;text-align:center;font-weight:700;">5.2.${idx + 1}</td>
+        <td>${esc(x.route)}</td>
+        <td style="width:170px;"><input class="doc-inp" style="font-size:10px;text-align:center;font-weight:800;" value="${escAttr(r.ohm)}" oninput="updPeRoute('${x.id}', 'ohm', this.value)" /></td>
+        <td style="width:120px;"><input class="doc-inp" style="font-size:10px;font-weight:800;color:#15803d;text-align:center;" value="${escAttr(r.res)}" oninput="updPeRoute('${x.id}', 'res', this.value)" /></td>
+      </tr>
+    `;
+  }).join('');
+
+  const page2Html = `
+    <div class="a3-page cover-page">
+      <div class="cover-inner">
+        <div>
+          ${buildHelMcoreDocHeaderHtml(
+            'PROTOKOL O KUSOVEJ SKÚŠKE ROZVÁDZAČA NN — 5. MERANIA (Časť 2/3)',
+            `Rozvádzač: ${esc(np.typeDesignation)} • Výr. č. (S/N): ${esc(np.serialNo)} • Evid. č. protokolu: ${esc(np.protocolNo)}`,
+            startPageNum + 1,
+            totalPages,
+            `Skúšobné napätie Usk: <input class="doc-inp" style="width:75px;display:inline-block;font-weight:800;" value="${escAttr(pp.risoUsk)}" oninput="updPassportField('risoUsk', this.value)" />`
+          )}
+
+          <div class="hc-sec-hdr">5.1 MERANIE IZOLAČNÉHO ODPORU Riso (STN EN IEC 61439-1 čl. 11.9 / STN 33 2000-6, min. ≥ 1,0 MΩ)</div>
+          <div style="font-size:9.3px;color:#334155;margin:3px 0;">
+            Merané jednosmerným skúšobným napätím <strong>${esc(pp.risoUsk)}</strong> pri odpojených zásuvných moduloch prepäťovej ochrany (SPD) a bez pripojených koncových spotrebičov — samostatne medzi fázou a zemou (<strong>L – PE</strong>), medzi nulovým a ochranným vodičom (<strong>N – PE</strong>) a medzi fázou a modrým vodičom (<strong>L – N</strong>) vo vypnutom aj zapnutom stave:
+          </div>
+
+          <table class="cover-table" style="margin-top:3px;font-size:9.6px;">
+            <thead>
+              <tr>
+                <th style="width:65px;text-align:center;">Ozn.</th>
+                <th>Meraná časť / Obvod rozvádzača</th>
+                <th style="width:155px;">Stav ističov pri meraní</th>
+                <th style="width:110px;text-align:center;">L – PE (fáza–zem)</th>
+                <th style="width:110px;text-align:center;">N – PE (modrý–zem)</th>
+                <th style="width:120px;text-align:center;">L – N (fáza–modrý)</th>
+                <th style="width:95px;text-align:center;">Hodnotenie</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr style="background:#f8fafc;">
+                <td style="text-align:center;font-weight:800;">PRÍVOD</td>
+                <td><strong>Hlavný prívod a prípojnice rozvádzača</strong> ${is3F ? '(vrátane L1-L2-L3: ' + esc(pp.risoBusOff.ll) + ')' : ''}</td>
+                <td><strong>VYPNUTÝ STAV ističov</strong></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(pp.risoBusOff.lpe)}" oninput="updRisoBus('risoBusOff', 'lpe', this.value)" /></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(pp.risoBusOff.npe)}" oninput="updRisoBus('risoBusOff', 'npe', this.value)" /></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(pp.risoBusOff.ln)}" oninput="updRisoBus('risoBusOff', 'ln', this.value)" /></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;color:#15803d;" value="${escAttr(pp.risoBusOff.res)}" oninput="updRisoBus('risoBusOff', 'res', this.value)" /></td>
+              </tr>
+              <tr style="background:#f8fafc;">
+                <td style="text-align:center;font-weight:800;">ZBERNICE</td>
+                <td><strong>Kompletný rozvod rozvádzača (SPD odpojené)</strong></td>
+                <td><strong>ZAPNUTÝ STAV (bez záťaže)</strong></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(pp.risoBusOn.lpe)}" oninput="updRisoBus('risoBusOn', 'lpe', this.value)" /></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(pp.risoBusOn.npe)}" oninput="updRisoBus('risoBusOn', 'npe', this.value)" /></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(pp.risoBusOn.ln)}" oninput="updRisoBus('risoBusOn', 'ln', this.value)" /></td>
+                <td><input class="doc-inp" style="text-align:center;font-weight:800;color:#15803d;" value="${escAttr(pp.risoBusOn.res)}" oninput="updRisoBus('risoBusOn', 'res', this.value)" /></td>
+              </tr>
+              ${risoCircuitRowsHtml || `<tr><td colspan="7" style="text-align:center;color:#64748b;">Zatiaľ žiadne vývodové prístroje v schéme — po pridaní ističov sa riadky vytvoria automaticky.</td></tr>`}
+              <tr style="background:#f0fdf4;">
+                <td colspan="2"><strong>Záver merania izolačného odporu Riso:</strong></td>
+                <td colspan="5"><input class="doc-inp" style="font-weight:800;color:#15803d;" value="${escAttr(pp.risoConclusion)}" oninput="updPassportField('risoConclusion', this.value)" /></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="hc-sec-hdr">5.2 MERANIE SPOJITOSTI OCHRANNÉHO VODIČA A POSPOJOVANIA PE (čl. 11.4, skúšobný prúd I ≥ 200 mA)</div>
+          <table class="cover-table" style="margin-top:0;font-size:9.8px;">
+            <thead>
+              <tr>
+                <th style="width:45px;text-align:center;">Č.</th>
+                <th>Meraný obvod / miesto merania prechodového odporu PE</th>
+                <th style="width:170px;text-align:center;">Nameraná hodnota R [Ω]</th>
+                <th style="width:120px;text-align:center;">Hodnotenie</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${peRowsHtml}
+              <tr style="background:#f0fdf4;">
+                <td colspan="2"><strong>Záver merania spojitosti ochranného vodiča PE:</strong></td>
+                <td colspan="2"><input class="doc-inp" style="font-weight:800;color:#15803d;" value="${escAttr(pp.peConclusion)}" oninput="updPassportField('peConclusion', this.value)" /></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // --- STRANA 3 KUSOVEJ SKÚŠKY: 5.3 IMPEDANCIA SLUČKY Zs, 5.4 CHRÁNIČE RCD, 6. FUNKČNÁ SKÚŠKA, 7. VYHODNOTENIE, 8. SKÚŠAJÚCI, 9. PREVZATIE ---
+  const zsRowsHtml = zsItems.map(it => {
+    const z = pp.zsCircuits[it.id] || { zs: '0,35 Ω', res: 'VYHOVUJE' };
+    return `
+      <tr>
+        <td style="text-align:center;font-weight:800;">${esc(it.tag)}</td>
+        <td>${esc(trunc(it.circuit, 24))} (${esc(formatRatingShort(it))})</td>
+        <td style="text-align:center;font-size:9.2px;">${esc(calcMaxAllowedZs(it))}</td>
+        <td>
+          ${pp.zsTestMode === 'ONSITE'
+            ? `<input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(z.zs)}" oninput="updZsCircuit('${it.id}', 'zs', this.value)" />`
+            : `<span style="font-size:9.2px;color:#475569;">Nemerané na dielni — overí OPaOS</span>`}
+        </td>
+        <td style="text-align:center;font-weight:800;color:#15803d;">${pp.zsTestMode === 'ONSITE' ? esc(z.res) : 'Predmet OPaOS'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const rcdRowsHtml = rcdItems.map(it => {
+    const r = pp.rcdTests[it.id] || { t1: '18 ms', t5: '9 ms', btn: 'Funkčné', res: 'VYHOVUJE' };
+    return `
+      <tr>
+        <td style="text-align:center;font-weight:800;">${esc(it.tag)}</td>
+        <td><strong>${it.current}A / ${esc(it.sens || '30mA')}</strong> (Typ ${esc(it.rcdType || 'A')})</td>
+        <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(r.t1)}" oninput="updRcdTest('${it.id}', 't1', this.value)" /></td>
+        <td><input class="doc-inp" style="text-align:center;font-weight:800;" value="${escAttr(r.t5)}" oninput="updRcdTest('${it.id}', 't5', this.value)" /></td>
+        <td><input class="doc-inp" style="text-align:center;" value="${escAttr(r.btn)}" oninput="updRcdTest('${it.id}', 'btn', this.value)" /></td>
+        <td><input class="doc-inp" style="text-align:center;font-weight:800;color:#15803d;" value="${escAttr(r.res)}" oninput="updRcdTest('${it.id}', 'res', this.value)" /></td>
+      </tr>
+    `;
+  }).join('');
+
+  const funcRowsHtml = FUNC_CHECKS_DEF.map((x, idx) => `
+    <tr>
+      <td style="width:32px;text-align:center;font-weight:700;">6.${idx + 1}</td>
+      <td style="width:58%;">${esc(x.label)}</td>
+      <td><input class="doc-inp" style="font-size:9.8px;" value="${escAttr(pp.funcMap[x.id] || x.def)}" oninput="updSubMap('funcMap', '${x.id}', this.value)" /></td>
+    </tr>
+  `).join('');
+
+  const page3Html = `
+    <div class="a3-page cover-page">
+      <div class="cover-inner">
+        <div>
+          ${buildHelMcoreDocHeaderHtml(
+            'PROTOKOL O KUSOVEJ SKÚŠKE ROZVÁDZAČA NN — ZÁVER & PREVZATIE (Časť 3/3)',
+            `Rozvádzač: ${esc(np.typeDesignation)} • Výr. č. (S/N): ${esc(np.serialNo)} • Evid. č. protokolu: ${esc(np.protocolNo)}`,
+            startPageNum + 2,
+            totalPages,
+            `Dátum: <strong>${esc(np.mfgDate)}</strong>`
+          )}
+
+          <!-- 5.3 a 5.4 vedľa seba pre úsporné a prehľadné zobrazenie -->
+          <div style="display:grid;grid-template-columns:1.08fr 1fr;gap:10px;margin-top:4px;">
+            <div>
+              <div class="hc-sec-hdr" style="display:flex;justify-content:space-between;align-items:center;">
+                <span>5.3 IMPEDANCIA PORUCHOVEJ SLUČKY Zs</span>
+                <select class="no-print-bar" style="font-size:9.5px;padding:1px 4px;border-radius:3px;background:#1e293b;color:#fff;border:1px solid #64748b;" onchange="updPassportField('zsTestMode', this.value, true)">
+                  <option value="WORKSHOP" ${pp.zsTestMode === 'WORKSHOP' ? 'selected' : ''}>Dielenská skúška (bez siete)</option>
+                  <option value="ONSITE" ${pp.zsTestMode === 'ONSITE' ? 'selected' : ''}>Merané pod napätím (zadať Ω)</option>
+                </select>
+              </div>
+              <table class="cover-table" style="margin-top:0;font-size:9.2px;">
+                <thead><tr><th style="width:42px;">Obv.</th><th>Okruh / Istenie</th><th>Max. prípustná Zs</th><th style="width:115px;">Nameraná Zs</th><th style="width:82px;">Stav</th></tr></thead>
+                <tbody>
+                  ${zsRowsHtml || `<tr><td colspan="5" style="text-align:center;color:#64748b;">Žiadne nadprúdové ističe v schéme.</td></tr>`}
+                  <tr style="background:#f8fafc;"><td colspan="5"><input class="doc-inp" style="font-size:9.2px;" value="${escAttr(pp.zsConclusion)}" oninput="updPassportField('zsConclusion', this.value)" /></td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <div class="hc-sec-hdr">5.4 SKÚŠKA PRÚDOVÝCH CHRÁNIČOV (RCD)</div>
+              <table class="cover-table" style="margin-top:0;font-size:9.2px;">
+                <thead><tr><th style="width:42px;">RCD</th><th>Menovité IΔn</th><th style="width:72px;">t (1×IΔn)</th><th style="width:72px;">t (5×IΔn)</th><th style="width:72px;">TEST</th><th style="width:78px;">Výsledok</th></tr></thead>
+                <tbody>
+                  ${rcdRowsHtml || `<tr><td colspan="6" style="text-align:center;color:#64748b;">V rozvádzači nie sú osadené prúdové chrániče RCD.</td></tr>`}
+                  <tr style="background:#f8fafc;"><td colspan="6"><input class="doc-inp" style="font-size:9.2px;" value="${escAttr(pp.rcdConclusion)}" oninput="updPassportField('rcdConclusion', this.value)" /></td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="hc-sec-hdr">6. FUNKČNÁ SKÚŠKA ROZVÁDZAČA (čl. 11.8 a 11.10)</div>
+          <table class="cover-table" style="margin-top:0;font-size:9.5px;">
+            <tbody>
+              ${funcRowsHtml}
+              <tr style="background:#f0fdf4;"><td colspan="2"><strong>Záver funkčnej skúšky:</strong></td><td><input class="doc-inp" style="font-weight:800;color:#15803d;font-size:9.8px;" value="${escAttr(pp.funcConclusion)}" oninput="updPassportField('funcConclusion', this.value)" /></td></tr>
+            </tbody>
+          </table>
+
+          <div class="hc-sec-hdr">7. CELKOVÉ VYHODNOTENIE KUSOVEJ SKÚŠKY</div>
+          <table class="cover-table" style="margin-top:0;font-size:10px;">
+            <tr>
+              <th style="width:210px;">Celkové hodnotenie rozvádzača:</th>
+              <td style="width:190px;">
+                <select class="doc-inp" style="font-weight:900;font-size:11px;color:${pp.overallResult === 'VYHOVUJE' ? '#15803d' : '#b91c1c'};" onchange="updPassportField('overallResult', this.value, true)">
+                  <option value="VYHOVUJE" ${pp.overallResult === 'VYHOVUJE' ? 'selected' : ''}>☑ VYHOVUJE</option>
+                  <option value="NEVYHOVUJE" ${pp.overallResult === 'NEVYHOVUJE' ? 'selected' : ''}>☒ NEVYHOVUJE</option>
+                </select>
+              </td>
+              <th>Poznámky a odporúčania:</th>
+              <td><input class="doc-inp" style="font-size:9.8px;" value="${escAttr(pp.overallNotes)}" oninput="updPassportField('overallNotes', this.value)" /></td>
+            </tr>
+          </table>
+
+          <!-- 8. Skúšajúci & 9. Prevzatie rozvádzača objednávateľom -->
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px;">
+            <div>
+              <div class="hc-sec-hdr" style="margin-top:0;">8. OSOBA VYKONÁVAJÚCA KUSOVÚ SKÚŠKU</div>
+              <table class="cover-table" style="margin-top:0;font-size:9.6px;">
+                <tr><th style="width:140px;">Meno a priezvisko</th><td><input class="doc-inp" value="${escAttr(pp.signerName)}" oninput="updPassportField('signerName', this.value)" /></td></tr>
+                <tr><th>Funkcia</th><td><input class="doc-inp" value="${escAttr(pp.signerRole)}" oninput="updPassportField('signerRole', this.value)" /></td></tr>
+                <tr><th>Osvedčenie / Oprávnenie</th><td style="display:flex;gap:4px;"><input class="doc-inp" value="${escAttr(pp.certNo)}" oninput="updPassportField('certNo', this.value)" /><input class="doc-inp" value="${escAttr(pp.authNo)}" oninput="updPassportField('authNo', this.value)" /></td></tr>
+                <tr><th>Dátum a podpis výrobcu</th><td style="height:34px;vertical-align:bottom;">Dňa <strong>${esc(np.mfgDate)}</strong> &nbsp;|&nbsp; Pečiatka a podpis: ..................................</td></tr>
+              </table>
+            </div>
+
+            <div>
+              <div class="hc-sec-hdr" style="margin-top:0;">9. PREVZATIE ROZVÁDZAČA OBJEDNÁVATEĽOM</div>
+              <table class="cover-table" style="margin-top:0;font-size:9.6px;">
+                <tr><th style="width:155px;">Zástupca objednávateľa</th><td><input class="doc-inp" placeholder="Meno a priezvisko (alebo z účtu investora)" value="${escAttr(pp.clientRepName || project.meta.investor)}" oninput="updPassportField('clientRepName', this.value)" /></td></tr>
+                <tr><th>Funkcia</th><td><input class="doc-inp" value="${escAttr(pp.clientRepRole)}" oninput="updPassportField('clientRepRole', this.value)" /></td></tr>
+                <tr><th>Dátum prevzatia</th><td><input class="doc-inp" placeholder="${escAttr(np.mfgDate)}" value="${escAttr(pp.handoverDate || np.mfgDate)}" oninput="updPassportField('handoverDate', this.value)" /></td></tr>
+                <tr><th>Podpis pri prevzatí</th><td style="height:34px;vertical-align:bottom;">Rozvádzač a dokumentáciu prevzal: ..................................</td></tr>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return page1Html + page2Html + page3Html;
+}
+
+/* ============================================================================
+   EÚ VYHLÁSENIE O ZHODE (CE) + VÝROBNÝ ŠTÍTOK 1:1 (S POLÍČKOM HMOTNOSTI V KG!)
 ============================================================================ */
 function buildEuDeclarationAndLabelHtml(pageNum, totalPages) {
   ensurePassportFields(project);
@@ -4062,59 +4532,49 @@ function buildEuDeclarationAndLabelHtml(pageNum, totalPages) {
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #000;padding-bottom:8px;">
-            <div style="display:flex;align-items:center;gap:12px;">
-              <img src="${LOGO_DATA_URL}" alt="Logo" style="width:46px;height:46px;object-fit:contain;" onerror="this.style.display='none'" />
-              <div>
-                <div style="font-size:17.5px;font-weight:800;">EÚ VYHLÁSENIE O ZHODE (CE) &amp; VÝROBNÝ ŠTÍTOK ROZVÁDZAČA</div>
-                <div style="font-size:11px;color:#334155;">Podľa zákona č. 56/2018 Z. z., NV SR č. 148/2016 Z. z. (Smernica 2014/35/EÚ – LVD) a NV SR č. 127/2016 Z. z. (2014/30/EÚ – EMC)</div>
-              </div>
-            </div>
-            <div style="text-align:right;font-size:11.5px;">
-              <strong>List ${String(pageNum).padStart(2,'0')} / ${String(totalPages).padStart(2,'0')}</strong><br/>
-              Č. vyhlásenia: <input class="doc-inp" style="width:115px;display:inline-block;font-weight:800;" placeholder="${escAttr(np.declNo)}" value="${escAttr(pp.declNo)}" oninput="updPassportField('declNo', this.value)" />
-            </div>
-          </div>
+          ${buildHelMcoreDocHeaderHtml(
+            'EÚ VYHLÁSENIE O ZHODE (CE) & VÝROBNÝ ŠTÍTOK ROZVÁDZAČA',
+            'Podľa zákona č. 56/2018 Z. z., NV SR č. 148/2016 Z. z. (Smernica 2014/35/EÚ – LVD) a NV SR č. 127/2016 Z. z. (2014/30/EÚ – EMC)',
+            pageNum,
+            totalPages,
+            `Č. vyhlásenia: <input class="doc-inp" style="width:110px;display:inline-block;font-weight:800;" placeholder="${escAttr(np.declNo)}" value="${escAttr(pp.declNo)}" oninput="updPassportField('declNo', this.value)" />`
+          )}
 
-          <!-- Oficiálny text EÚ Vyhlásenia o zhode -->
           <div class="doc-legal-box" style="margin-top:8px;">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+            <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:12px;">
               <div>
                 <strong>1. Výrobok (rozvádzač nízkeho napätia):</strong><br/>
-                • Typové označenie: <strong>${esc(np.typeDesignation)}</strong><br/>
-                • Výrobné číslo (S/N): <strong>${esc(np.serialNo)}</strong><br/>
-                • Technické údaje: <strong>${esc(np.unText)}, InA = ${np.inA} A, ${esc(np.earthing)}, ${esc(np.ip)}, Trieda ${esc(np.protClass)}, Icc = ${esc(np.icc)}</strong>
+                • Typové označenie: <strong>${esc(np.typeDesignation)}</strong> &nbsp;|&nbsp; Výr. č. (S/N): <strong>${esc(np.serialNo)}</strong><br/>
+                • Parametre: <strong>${esc(np.unText)}, InA = ${np.inA} A, ${esc(np.earthing)}, ${esc(np.ip)}, Tr. ${esc(np.protClass)}, Icc = ${esc(np.icc)}, Hmotnosť: ${esc(np.weightKg)}</strong>
               </div>
               <div>
-                <strong>2. Meno a adresa výrobcu:</strong><br/>
-                <strong>HelMcore s. r. o.</strong><br/>
-                Sokolovská 178/10, 040 11 Košice, Slovenská republika<br/>
-                IČO: 57475393 • Web: www.helmcore.sk
+                <strong>2. Výrobca:</strong><br/>
+                <strong>HelMcore s. r. o.</strong>, Sokolovská 178/10, 040 11 Košice<br/>
+                IČO: 57 475 393 • IČ DPH: SK2122766954 • www.helmcore.sk
               </div>
             </div>
             <div style="margin-top:6px;">
-              <strong>3. Vyhlásenie:</strong> Toto vyhlásenie o zhode sa vydáva na výhradnú zodpovednosť výrobcu. Uvedený predmet vyhlásenia je v zhode s príslušnými harmonizovanými právnymi predpismi Európskej únie:
+              <strong>3. Vyhlásenie:</strong> Toto vyhlásenie o zhode sa vydáva na výhradnú zodpovednosť výrobcu. Uvedený výrobok je v zhode s harmonizovanými právnymi predpismi EÚ:
               <strong>Smernica 2014/35/EÚ (LVD)</strong>, <strong>Smernica 2014/30/EÚ (EMC)</strong> a <strong>Smernica 2011/65/EÚ (RoHS)</strong>.
             </div>
-            <div style="margin-top:5px;">
-              <strong>4. Použité harmonizované technické normy:</strong> <strong>${esc(np.standards)}</strong>, <strong>IEC TR 60890</strong>.<br/>
-              <strong>5. Posúdenie zhody:</strong> Návrh bol overený podľa čl. 10 (vrátane výpočtu oteplenia čl. 10.10) a na výrobku bola vykonaná kusová skúška podľa čl. 11 (Protokol č. <strong>${esc(np.protocolNo)}</strong>) s výsledkom <strong>${np.allPassed ? 'VYHOVEL' : 'NEVYHOVEL'}</strong>.
+            <div style="margin-top:4px;">
+              <strong>4. Použité harmonizované normy:</strong> <strong>${esc(np.standards)}</strong>, <strong>IEC TR 60890</strong>. Návrh overený podľa čl. 10 a kusová skúška vykonaná podľa čl. 11 (Protokol č. <strong>${esc(np.protocolNo)}</strong> — <strong>${np.allPassed ? 'VYHOVEL' : 'NEVYHOVEL'}</strong>).
             </div>
           </div>
 
-          <!-- Výrobný štítok + Nastavenie štítku a termínu nasledujúcej OPaOS -->
           <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:10px;align-items:center;">
             <div>
-              <div style="font-size:10.5px;font-weight:800;margin-bottom:4px;color:#334155;">VYHOTOVENIE VÝROBNÉHO ŠTÍTKU ROZVÁDZAČA (čl. 6 STN EN IEC 61439-1):</div>
+              <div style="font-size:10.5px;font-weight:800;margin-bottom:4px;color:#334155;">VÝROBNÝ ŠTÍTOK ROZVÁDZAČA (s hmotnosťou, logom HelMcore, QR a CE):</div>
               <div id="liveNameplatePreviewBox" class="hc-nameplate-wrap" style="margin:0;justify-content:flex-start;">
                 ${renderNameplateCardHtml(np, false)}
               </div>
             </div>
 
-            <table class="cover-table" style="margin-top:0;font-size:10.5px;">
-              <tr><th colspan="2" style="background:#e2e8f0;text-align:center;">Úprava údajov štítku &amp; Termín nasledujúcej OPaOS pre QR Pas</th></tr>
-              <tr><th style="width:150px;">Typ rozvádzača</th><td><input class="doc-inp" placeholder="auto: ${escAttr(np.typeDesignation)}" value="${escAttr(pp.typeCodeOverride)}" oninput="updPassportField('typeCodeOverride', this.value)" /></td></tr>
+            <table class="cover-table" style="margin-top:0;font-size:10.2px;">
+              <tr><th colspan="2" style="background:#e2e8f0;text-align:center;">Údaje na výrobnom štítku &amp; Termín ďalšej OPaOS</th></tr>
+              <tr><th style="width:155px;">Typ rozvádzača</th><td><input class="doc-inp" placeholder="auto: ${escAttr(np.typeDesignation)}" value="${escAttr(pp.typeCodeOverride)}" oninput="updPassportField('typeCodeOverride', this.value)" /></td></tr>
               <tr><th>Výrobné číslo (S/N)</th><td><input class="doc-inp" placeholder="auto: ${escAttr(np.serialNo)}" value="${escAttr(pp.serialNo)}" oninput="updPassportField('serialNo', this.value)" /></td></tr>
+              <tr><th style="background:#fef9c3;">⚖️ Hmotnosť na štítku</th><td><input class="doc-inp" style="font-weight:800;" placeholder="auto odhad: ${escAttr(np.autoWeightKg)} (napíš napr. 8,5 kg)" value="${escAttr(pp.weightOverride)}" oninput="updPassportField('weightOverride', this.value)" /></td></tr>
               <tr><th>Normy na štítku</th><td><input class="doc-inp" placeholder="auto: ${escAttr(np.autoStd)}" value="${escAttr(pp.standardOverride)}" oninput="updPassportField('standardOverride', this.value)" /></td></tr>
               <tr>
                 <th>Skrat Icc / Trieda ochr.</th>
@@ -4127,7 +4587,7 @@ function buildEuDeclarationAndLabelHtml(pageNum, totalPages) {
                   </select>
                 </td>
               </tr>
-              <tr><th style="background:#dcfce7;">Dátum východisk. OPaOS</th><td><input class="doc-inp" value="${escAttr(pp.opaosDate || project.meta.date)}" oninput="updPassportField('opaosDate', this.value, true)" /></td></tr>
+              <tr><th style="background:#dcfce7;">Východisková OPaOS</th><td><input class="doc-inp" value="${escAttr(pp.opaosDate || project.meta.date)}" oninput="updPassportField('opaosDate', this.value, true)" /></td></tr>
               <tr>
                 <th style="background:#dcfce7;">Ďalšia OPaOS (v QR pase)</th>
                 <td style="display:flex;gap:4px;">
@@ -4140,15 +4600,14 @@ function buildEuDeclarationAndLabelHtml(pageNum, totalPages) {
                   <input class="doc-inp" style="font-weight:900;color:#15803d;" value="${escAttr(pp.opaosNextCustom || np.nextOpaosDate)}" oninput="updPassportField('opaosNextCustom', this.value)" />
                 </td>
               </tr>
-              <tr><th style="background:#dcfce7;">Evid. č. správy OPaOS</th><td><input class="doc-inp" placeholder="napr. OPaOS-2026-015" value="${escAttr(pp.opaosReportNo)}" oninput="updPassportField('opaosReportNo', this.value)" /></td></tr>
             </table>
           </div>
         </div>
 
         <table class="cover-table" style="margin-top:8px;font-size:10.5px;">
           <tr>
-            <td style="width:50%;">Miesto a dátum vydania vyhlásenia: <strong>Košice, dňa ${esc(np.mfgDate)}</strong></td>
-            <td style="width:50%;">Za <strong>HelMcore s. r. o.</strong> podpísal: <strong>${esc(pp.signerName)}</strong> &nbsp;|&nbsp; Pečiatka a podpis: ...........................</td>
+            <td style="width:48%;">Miesto a dátum vydania: <strong>Košice, dňa ${esc(np.mfgDate)}</strong></td>
+            <td style="width:52%;">Za <strong>HelMcore s. r. o.</strong>: <strong>${esc(pp.signerName)} (${esc(pp.signerRole)})</strong> &nbsp;|&nbsp; Podpis: ...........................</td>
           </tr>
         </table>
       </div>
@@ -4156,18 +4615,18 @@ function buildEuDeclarationAndLabelHtml(pageNum, totalPages) {
   `;
 }
 
-/* Prepojenie hornej lišty záložiek a tlače celého balíka (Sprievodný + Schémy + Oteplenie + Kusová skúška + EÚ Vyhlásenie & Štítok) */
 renderSheetTabs = function() {
-  const total = 4 + project.sheets.length;
+  const total = 6 + project.sheets.length;
   let html = `<button class="sheet-tab ${project.activeTab === 'cover' ? 'active' : ''}" onclick="selectTab('cover')">01/${String(total).padStart(2,'0')} • Sprievodný list</button>`;
   project.sheets.forEach((s, idx) => {
     const p = idx + 2;
     html += `<button class="sheet-tab ${project.activeTab === s.id ? 'active' : ''}" onclick="selectTab('${s.id}')">${String(p).padStart(2,'0')}/${String(total).padStart(2,'0')} • ${esc(s.title)} [${esc(s.earthing || 'TN-S')}]</button>`;
   });
   const thP = 2 + project.sheets.length;
-  const rtP = 3 + project.sheets.length;
+  const rtStart = 3 + project.sheets.length;
+  const rtEnd = 5 + project.sheets.length;
   html += `<button class="sheet-tab ${project.activeTab === 'thermal_doc' ? 'active' : ''}" onclick="selectTab('thermal_doc')">${String(thP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🔥 Oteplenie</button>`;
-  html += `<button class="sheet-tab ${project.activeTab === 'routine_doc' ? 'active' : ''}" onclick="selectTab('routine_doc')">${String(rtP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🧪 Kusová skúška</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'routine_doc' ? 'active' : ''}" onclick="selectTab('routine_doc')">${String(rtStart).padStart(2,'0')}–${String(rtEnd).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🧪 Kusová skúška (1–9)</button>`;
   html += `<button class="sheet-tab ${project.activeTab === 'eu_label_doc' ? 'active' : ''}" onclick="selectTab('eu_label_doc')">${String(total).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🏷️ Štítok &amp; EÚ Zhoda</button>`;
   document.getElementById('sheetTabsContainer').innerHTML = html;
 };
@@ -4177,13 +4636,13 @@ renderSidebarList = function() {
   const cnt = document.getElementById('sheetColCount');
   if (['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc'].includes(project.activeTab)) {
     cnt.textContent = '';
-    box.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">Všetky údaje na tomto hárku sa ťahajú automaticky zo schémy a môžeš ich upraviť priamo v tabuľke uprostred.</div>`;
+    box.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">Údaje sa automaticky ťahajú zo schémy (obvody Riso, Zs, prúdové chrániče RCD aj váha skrine) a môžeš ich upraviť priamo v dokumente uprostred.</div>`;
     return;
   }
   const sh = getActiveSheet();
   cnt.textContent = `${sh.items.length} / 10`;
   if (!sh.items.length) {
-    box.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">List je prázdny.<br/>Vkladaj prvky z katalógu — výrobný štítok aj kusová skúška sa vyskladajú samé.</div>`;
+    box.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">List je prázdny.<br/>Vkladaj prvky z katalógu — výrobný štítok s váhou aj merania kusovej skúšky sa vyskladajú samé.</div>`;
     return;
   }
   box.innerHTML = sh.items.map((it, i) => {
@@ -4210,15 +4669,15 @@ renderSidebarList = function() {
 
 renderCanvas = function() {
   const stage = document.getElementById('canvasStage');
-  const totalPages = 4 + project.sheets.length;
+  const totalPages = 6 + project.sheets.length;
   const thP = 2 + project.sheets.length;
-  const rtP = 3 + project.sheets.length;
+  const rtStart = 3 + project.sheets.length;
 
   if (printModeAll) {
     let html = buildCoverPageHtml(totalPages);
     project.sheets.forEach((sh, idx) => { html += `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(sh, idx, totalPages)}</div>`; });
     html += buildThermalDocHtml(thP, totalPages);
-    html += buildRoutineTestDocHtml(rtP, totalPages);
+    html += buildRoutineTestDocHtml(rtStart, totalPages);
     html += buildEuDeclarationAndLabelHtml(totalPages, totalPages);
     stage.innerHTML = html;
     return;
@@ -4226,7 +4685,7 @@ renderCanvas = function() {
 
   if (project.activeTab === 'cover') stage.innerHTML = buildCoverPageHtml(totalPages);
   else if (project.activeTab === 'thermal_doc') stage.innerHTML = buildThermalDocHtml(thP, totalPages);
-  else if (project.activeTab === 'routine_doc') stage.innerHTML = buildRoutineTestDocHtml(rtP, totalPages);
+  else if (project.activeTab === 'routine_doc') stage.innerHTML = buildRoutineTestDocHtml(rtStart, totalPages);
   else if (project.activeTab === 'eu_label_doc') stage.innerHTML = buildEuDeclarationAndLabelHtml(totalPages, totalPages);
   else {
     const idx = Math.max(0, project.sheets.findIndex(s => s.id === project.activeTab));
@@ -4237,7 +4696,6 @@ renderCanvas = function() {
 
 /* ============================================================================
    9. VEREJNÝ REŽIM PO NASKENOVANÍ QR KÓDU (?pas=hc_...)
-      Obsahuje: Štítok + Termín ďalšej OPaOS + Schéma + Kusová skúška + EÚ Vyhlásenie
 ============================================================================ */
 window.addEventListener('DOMContentLoaded', async () => {
   const params = new URLSearchParams(window.location.search);
@@ -4303,21 +4761,31 @@ window.addEventListener('DOMContentLoaded', async () => {
 
   function renderPublicScreen() {
     const np = pubData.nameplate;
-    const mi = pubData.meterInfo || {};
+    const pf = pubData.protocolFull || {};
     const shTabs = project.sheets.map((sh, i) => `
       <button class="btn ${i === activePubSheetIdx ? 'btn-primary' : ''}" onclick="switchPubSheet(${i})">📐 ${esc(sh.title)}</button>
     `).join('');
 
-    const svgHtml = buildSchematicSvg(project.sheets[activePubSheetIdx], activePubSheetIdx, project.sheets.length + 3)
+    const svgHtml = buildSchematicSvg(project.sheets[activePubSheetIdx], activePubSheetIdx, project.sheets.length + 5)
       .replace(/onclick="[^"]*"/g, '');
 
-    const testsRows = (pubData.routineTests || []).map(t => `
+    const risoPubRows = (pf.risoCircuitRows || []).map(r => `
       <tr>
-        <td style="text-align:center;"><strong>${esc(t.clause)}</strong></td>
-        <td><strong>${esc(t.title)}</strong></td>
-        <td>${esc(t.measured)}</td>
-        <td style="color:${String(t.result).includes('NEVYHOV') ? '#fca5a5' : '#86efac'};font-weight:800;">✔ ${esc(t.result)}</td>
+        <td><strong>${esc(r.tag)}</strong> — ${esc(r.circuit)}</td>
+        <td>${esc(r.state)}</td>
+        <td><strong>${esc(r.lpe)}</strong></td>
+        <td><strong>${esc(r.npe)}</strong></td>
+        <td><strong>${esc(r.ln)}</strong></td>
+        <td style="color:#86efac;font-weight:700;">✔ ${esc(r.res)}</td>
       </tr>
+    `).join('');
+
+    const pePubRows = (pf.peRows || []).map(r => `
+      <tr><td>${esc(r.route)}</td><td><strong>${esc(r.ohm)}</strong></td><td style="color:#86efac;font-weight:700;">✔ ${esc(r.res)}</td></tr>
+    `).join('');
+
+    const rcdPubRows = (pf.rcdRows || []).map(r => `
+      <tr><td><strong>${esc(r.tag)}</strong> (${esc(r.spec)})</td><td>${esc(r.t1)}</td><td>${esc(r.t5)}</td><td>${esc(r.btn)}</td><td style="color:#86efac;font-weight:700;">✔ ${esc(r.res)}</td></tr>
     `).join('');
 
     pubRoot.innerHTML = `
@@ -4327,8 +4795,8 @@ window.addEventListener('DOMContentLoaded', async () => {
             <img src="${LOGO_DATA_URL}" alt="HelMcore" style="width:48px;height:48px;object-fit:contain;background:#0f172a;padding:4px;border-radius:8px;" onerror="this.style.display='none'" />
             <div>
               <div style="font-size:11px;color:#38bdf8;font-weight:800;text-transform:uppercase;">Digitálny pas rozvádzača NN</div>
-              <div style="font-size:20px;font-weight:900;">${esc(np.typeDesignation)} &nbsp;<span style="font-size:13px;color:#94a3b8;">(S/N: ${esc(np.serialNo)})</span></div>
-              <div style="font-size:11.5px;color:#cbd5e1;">Výrobca: <strong>HelMcore s. r. o.</strong> • www.helmcore.sk</div>
+              <div style="font-size:20px;font-weight:900;">${esc(np.typeDesignation)} &nbsp;<span style="font-size:13px;color:#94a3b8;">(S/N: ${esc(np.serialNo)} • Hmotnosť: ${esc(np.weightKg)})</span></div>
+              <div style="font-size:11.5px;color:#cbd5e1;">Výrobca: <strong>HelMcore s. r. o.</strong> • Tel.: 0919 261 298 • www.helmcore.sk</div>
             </div>
           </div>
 
@@ -4359,20 +4827,36 @@ window.addEventListener('DOMContentLoaded', async () => {
         </div>
 
         <div class="hc-pub-card">
-          <div class="section-title"><span>3. Protokol o kusovej skúške č. ${esc(np.protocolNo)} (STN EN IEC 61439-1, čl. 11)</span></div>
+          <div class="section-title"><span>3. Protokol o kusovej skúške č. ${esc(np.protocolNo)} — Merania Riso, PE a RCD</span></div>
           <div style="font-size:11.5px;color:#cbd5e1;margin-bottom:8px;">
-            Merací prístroj: <strong>${esc(mi.meterModel || '—')} (${esc(mi.meterSn || '')})</strong> • Oteplenie: <strong>${esc(np.thermalSummary)}</strong> • Skúšku vykonal: <strong>${esc(mi.signerName || 'HelMcore s. r. o.')}</strong>
+            Vizuálna kontrola, kontrola dotiahnutia spojov a funkčná skúška: <strong style="color:#86efac;">VYHOVUJE</strong> • Oteplenie: <strong>${esc(np.thermalSummary)}</strong> • Skúšobné napätie Riso: <strong>${esc(pf.risoUsk || '500 V DC')}</strong>
           </div>
-          <table class="bom-tbl">
-            <thead><tr><th style="width:45px;">Čl.</th><th>Skúšaný úkon</th><th>Nameraná hodnota / Stav</th><th style="width:110px;">Výsledok</th></tr></thead>
-            <tbody>${testsRows}</tbody>
+
+          <table class="bom-tbl" style="margin-bottom:10px;">
+            <thead><tr><th>Meraná časť / Obvod</th><th>Stav ističov</th><th>L – PE</th><th>N – PE</th><th>L – N</th><th>Výsledok</th></tr></thead>
+            <tbody>
+              ${pf.risoBusOff ? `<tr><td><strong>Hlavný prívod / Zbernice</strong></td><td>VYPNUTÝ STAV</td><td><strong>${esc(pf.risoBusOff.lpe)}</strong></td><td><strong>${esc(pf.risoBusOff.npe)}</strong></td><td><strong>${esc(pf.risoBusOff.ln)}</strong></td><td style="color:#86efac;font-weight:700;">✔ ${esc(pf.risoBusOff.res)}</td></tr>` : ''}
+              ${pf.risoBusOn  ? `<tr><td><strong>Zbernice rozvádzača</strong></td><td>ZAPNUTÝ STAV</td><td><strong>${esc(pf.risoBusOn.lpe)}</strong></td><td><strong>${esc(pf.risoBusOn.npe)}</strong></td><td><strong>${esc(pf.risoBusOn.ln)}</strong></td><td style="color:#86efac;font-weight:700;">✔ ${esc(pf.risoBusOn.res)}</td></tr>` : ''}
+              ${risoPubRows}
+            </tbody>
           </table>
+
+          <table class="bom-tbl" style="margin-bottom:10px;">
+            <thead><tr><th>Spojitosť ochranného pospojovania PE (I ≥ 200 mA)</th><th>Namerané R [Ω]</th><th>Výsledok</th></tr></thead>
+            <tbody>${pePubRows}</tbody>
+          </table>
+
+          ${rcdPubRows ? `
+          <table class="bom-tbl">
+            <thead><tr><th>Prúdový chránič RCD</th><th>t (1×IΔn)</th><th>t (5×IΔn)</th><th>Tlačidlo TEST</th><th>Výsledok</th></tr></thead>
+            <tbody>${rcdPubRows}</tbody>
+          </table>` : ''}
         </div>
 
         <div class="hc-pub-card">
           <div class="section-title"><span>4. EÚ Vyhlásenie o zhode č. ${esc(np.declNo)} (CE)</span></div>
           <div style="font-size:12px;color:#e2e8f0;line-height:1.55;">
-            Výrobca <strong>HelMcore s. r. o.</strong> (Sokolovská 178/10, 040 11 Košice, IČO: 57475393) vyhlasuje na vlastnú zodpovednosť, že rozvádzač nízkeho napätia <strong>${esc(np.typeDesignation)}</strong> (výr. č. <strong>${esc(np.serialNo)}</strong>) je v zhode so Smernicou <strong>2014/35/EÚ (LVD)</strong>, Smernicou <strong>2014/30/EÚ (EMC)</strong>, Smernicou <strong>2011/65/EÚ (RoHS)</strong> a harmonizovanými normami <strong>${esc(np.standards)}</strong>. Dátum vydania: <strong>${esc(np.mfgDate)}</strong>.
+            Výrobca <strong>HelMcore s. r. o.</strong> (Sokolovská 178/10, 040 11 Košice, IČO: 57475393) vyhlasuje na výhradnú zodpovednosť, že rozvádzač NN <strong>${esc(np.typeDesignation)}</strong> (S/N: <strong>${esc(np.serialNo)}</strong>, hmotnosť <strong>${esc(np.weightKg)}</strong>) je v zhode so Smernicami <strong>2014/35/EÚ (LVD)</strong>, <strong>2014/30/EÚ (EMC)</strong>, <strong>2011/65/EÚ (RoHS)</strong> a normami <strong>${esc(np.standards)}</strong>.
           </div>
         </div>
       </div>
