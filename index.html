@@ -6982,6 +6982,261 @@ if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   renderNoarkCatalog();
   renderAll();
 }
+/* ============================================================================
+   12B. OPRAVA ROZHRANIA SÚSTAV TN-C -> TN-C-S -> TN-S PODĽA STN 33 2000-4-41
+        (Vľavo od Bodu rozdelenia ide čisto L + PEN bez N, v Bode rozdelenia
+         vzniká modrá zbernica N doprava + normová kóta "← TN-C | TN-S →")
+============================================================================ */
+
+/* Pomocná funkcia: vráti index stĺpca Bodu rozdelenia PEN na danom liste (-1 ak tam nie je) */
+function getSheetPenSplitIndex(sheet) {
+  if (!sheet || !Array.isArray(sheet.items)) return -1;
+  return sheet.items.findIndex(x => x.kind === 'PEN_SPLIT');
+}
+
+/* Zosúladenie celého listu s pozíciou Bodu rozdelenia PEN:
+   - Prívod QM pred bodom rozdelenia nesmie mať N-pól (PEN sa nespína -> 3P pri 3F, 1P pri 1F, kábel 4x / 2x)
+   - Vývody vľavo od PEN_SPLIT sú v zóne TN-C (bez N)
+   - Vývody vpravo od PEN_SPLIT sú v zóne TN-S (majú N + PE) */
+function syncSheetTncToTnsZones(sheet) {
+  if (!sheet || !Array.isArray(sheet.items)) return;
+  const splitIdx = getSheetPenSplitIndex(sheet);
+  const is1F = project.supply.phaseSystem === '1F_230';
+
+  if (splitIdx >= 0) {
+    // Ak je na liste Bod rozdelenia PEN, list je automaticky rozhranie TN-C-S (TN-C -> TN-S)!
+    sheet.earthing = 'TN-C-S';
+
+    sheet.items.forEach((it, idx) => {
+      if (idx < splitIdx) {
+        // ZÓNA VĽAVO OD BODU ROZDELENIA = ČISTÁ TN-C (iba L + PEN, žiadne N!)
+        it.hasN = false;
+        it.nThroughPole = false;
+        if (it.isIncoming) {
+          it.poles = is1F ? '1P' : '3P';
+          if (String(it.cable || '').includes('5x')) {
+            it.cable = it.cable.replace('5x', '4x');
+            project.supply.incomingCable = it.cable;
+          } else if (is1F && String(it.cable || '').includes('3x')) {
+            it.cable = it.cable.replace('3x', '2x');
+            project.supply.incomingCable = it.cable;
+          }
+          it.typeLabel = autoModelByBrand(it);
+          it.rating = formatRatingShort(it);
+        }
+      } else if (idx > splitIdx) {
+        // ZÓNA VPRAVO OD BODU ROZDELENIA = ČISTÁ TN-S (oddelené N + PE)
+        if (!['PEN_SPLIT', 'EARTH_ONLY', 'MPCB', 'THERMAL_ONLY', 'FUSE_GPV', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind)) {
+          if (it.hasN === undefined) it.hasN = true;
+        }
+      }
+    });
+  } else if (sheet.earthing === 'TN-C') {
+    // Čistý TN-C list bez bodu rozdelenia -> žiadne N nikde na liste
+    sheet.items.forEach(it => {
+      it.hasN = false;
+      it.nThroughPole = false;
+      if (it.isIncoming) {
+        it.poles = is1F ? '1P' : '3P';
+        it.typeLabel = autoModelByBrand(it);
+        it.rating = formatRatingShort(it);
+      }
+    });
+  }
+}
+
+/* 1. Automatické prehodenie na TN-C-S -> TN-S okamžite po vložení "Bodu rozdelenia PEN"
+      + správne vkladanie nových TN-S prvkov napravo od bodu rozdelenia! */
+const _preTncsInsert = insertNoarkItem;
+insertNoarkItem = function(catId) {
+  const shBefore = getActiveSheet();
+  const hadSplitBefore = getSheetPenSplitIndex(shBefore) >= 0;
+
+  _preTncsInsert(catId);
+
+  const sh = getActiveSheet();
+  if (!sh) return;
+  const splitIdx = getSheetPenSplitIndex(sh);
+
+  if (splitIdx >= 0) {
+    // Práve sme vložili Bod rozdelenia PEN (alebo vkladáme ďalší prvok zaň)
+    syncSheetTncToTnsZones(sh);
+    const lastIdx = sh.items.length - 1;
+    const lastIt = sh.items[lastIdx];
+
+    if (lastIt && lastIdx > splitIdx) {
+      // Všetko vložené napravo od Bodu rozdelenia dostane plnohodnotné TN-S (N + PE)!
+      if (!['MPCB', 'THERMAL_ONLY', 'FUSE_GPV', 'EARTH_ONLY', 'PEN_SPLIT', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(lastIt.kind)) {
+        lastIt.hasN = true;
+        if (lastIt.kind === 'RCD' || lastIt.kind === 'RCBO') {
+          lastIt.poles = project.supply.phaseSystem === '1F_230' ? '2P' : (lastIt.kind === 'RCD' ? '4P' : lastIt.poles);
+          lastIt.nThroughPole = true;
+        }
+        if (lastIt.kind === 'SPD' && !String(lastIt.spdSys || '').includes('DC')) {
+          const is1F = project.supply.phaseSystem === '1F_230';
+          lastIt.poles = is1F ? '2P' : '4P';
+          lastIt.spdSys = is1F ? '1F TN-S (1+1)' : 'TN-S (3+1)';
+          lastIt.nThroughPole = true;
+        }
+        lastIt.typeLabel = autoModelByBrand(lastIt);
+        lastIt.rating = formatRatingShort(lastIt);
+      }
+    }
+
+    if (!hadSplitBefore) {
+      // Ak išlo o prvé vloženie Bodu rozdelenia na TN-C liste, zaktualizuj aj východiskovú sústavu pre ďalšie listy na TN-S
+      project.supply.earthing = 'TN-C-S';
+    }
+    saveLocal();
+    renderAll();
+  } else if (sh.earthing === 'TN-C') {
+    syncSheetTncToTnsZones(sh);
+    saveLocal();
+    renderAll();
+  }
+};
+
+/* Pri posune stĺpcov šípkami ← / → alebo zmazaní Bodu rozdelenia automaticky prepočítaj TN-C a TN-S zónu! */
+const _origSwapColsTncs = swapCols;
+swapCols = function(idx, dir) {
+  _origSwapColsTncs(idx, dir);
+  const sh = getActiveSheet();
+  if (sh) {
+    syncSheetTncToTnsZones(sh);
+    saveLocal();
+    renderAll();
+  }
+};
+
+const _origDeleteItemTncs = deleteItem;
+deleteItem = function(id) {
+  const sh = getActiveSheet();
+  const wasSplit = sh?.items.find(x => x.id === id)?.kind === 'PEN_SPLIT';
+  _origDeleteItemTncs(id);
+  if (wasSplit && sh && sh.earthing === 'TN-C-S') {
+    // Ak používateľ zmazal Bod rozdelenia PEN a prívod bol 3P bez N, vráť list čisto do TN-C
+    const inIt = sh.items.find(x => x.isIncoming);
+    if (inIt && !inIt.nThroughPole) sh.earthing = 'TN-C';
+    syncSheetTncToTnsZones(sh);
+    saveLocal();
+    renderAll();
+  }
+};
+
+/* 2. Presné normové vykreslenie Bodu rozdelenia PEN -> PE + N podľa Obr. 1.10:
+      - Vľavo prichádza zelený čiarkovaný PEN
+      - V bode rozdelenia je uzol ● na lište PEN/PE, od neho mostík hore na novovznikajúcu modrú zbernicu N (uzol ●)
+      - Zvody dole na prizemnenie MET + hore deliaca čiara a šípky "← TN-C | TN-S →" */
+drawPenSplitColumn = function(it, xLeft, xMid, busY, cols) {
+  let s = [];
+  const peX = xMid - 8;
+  const nStartX = xMid + 10;
+
+  // Zvislá oddeľovacia ryska rozhrania sústav TN-C | TN-S (ako na Obr. 1.10)
+  s.push(`<line x1="${xMid}" y1="50" x2="${xMid}" y2="495" stroke="#64748b" stroke-width="0.9" stroke-dasharray="4,3"/>`);
+  s.push(`<text x="${xMid - 8}" y="56" font-size="8.2" font-weight="900" fill="#0f172a" text-anchor="end">← TN-C</text>`);
+  s.push(`<text x="${xMid + 8}" y="56" font-size="8.2" font-weight="900" fill="#1d4ed8" text-anchor="start">TN-S →</text>`);
+
+  // Uzol na vodiči PEN/PE + prepojovací mostík priamo hore do zrodu modrého vodiča N!
+  s.push(`<circle cx="${peX}" cy="${busY.PE}" r="3.8" fill="#000"/>`);
+  s.push(`<path d="M ${peX} ${busY.PE} L ${peX} ${busY.N} L ${nStartX} ${busY.N}" fill="none" stroke="#000" stroke-width="2.1"/>`);
+  s.push(`<circle cx="${nStartX}" cy="${busY.N}" r="3.6" fill="${cols.COL_N}"/>`);
+
+  // Zvod prizemnenia bodu rozdelenia dole na svorkovnicu MET / E
+  s.push(`<line x1="${peX}" y1="${busY.PE}" x2="${peX}" y2="462" stroke="${cols.COL_PE}" stroke-width="2"/>`);
+
+  // Popisný štítok bodu rozdelenia
+  s.push(`<rect x="${xMid - 42}" y="246" width="84" height="24" rx="3" fill="#f0fdf4" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
+  s.push(`<text x="${xMid}" y="257" font-size="7.8" font-weight="900" fill="#0f172a" text-anchor="middle">BOD ROZDELENIA</text>`);
+  s.push(`<text x="${xMid}" y="266.5" font-size="7.6" font-weight="800" fill="#1d4ed8" text-anchor="middle">PEN → PE + N</text>`);
+
+  // Svorka MET + normová značka uzemnenia E
+  s.push(`<rect x="${peX - 18}" y="462" width="36" height="18" fill="#dcfce7" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
+  s.push(`<text x="${peX}" y="474" font-size="8.5" font-weight="800" text-anchor="middle">${escSvg(it.term || 'MET')}</text>`);
+  s.push(drawEarthSymbolSvg(peX, 480, cols.COL_PE));
+  return s.join('');
+};
+
+/* 3. Oprava Prívodného stĺpca (QM1):
+      Ak je na liste samostatný stĺpec "Bod rozdelenia PEN" napravo od prívodu,
+      prívod QM1 je čisto TN-C (iba L + PEN, bez akéhokoľvek modrého vodiča N v stĺpci 1!) */
+const _origDrawIncomingTncs = drawIncomingColumn;
+drawIncomingColumn = function(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, earth, is3P) {
+  const activeSh = project.sheets.find(s => s.items.some(x => x.id === it.id));
+  const hasSeparateSplitCol = activeSh ? getSheetPenSplitIndex(activeSh) >= 0 : false;
+  // Ak má list samostatný stĺpec Bodu rozdelenia PEN, vstupný vypínač vykresli čisto ako TN-C (žiadne N v stĺpci 1!)
+  const effectiveEarthForIncoming = (earth === 'TN-C-S' && hasSeparateSplitCol) ? 'TN-C' : earth;
+  return _origDrawIncomingTncs(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, effectiveEarthForIncoming, is3P);
+};
+
+/* 4. Oprava vodorovných zberníc vo výkrese:
+      Ak je na liste stĺpec PEN_SPLIT (napr. v stĺpci 3):
+      - Modrá zbernica N NEZAČÍNA v stĺpci 1 pri QM1, ale presne v stĺpci 3 v Bode rozdelenia a pokračuje doprava!
+      - Vľavo od stĺpca 3 má spodná zelená zbernica značku a popis "PEN", vpravo od stĺpca 3 značku a popis "PE"! */
+const _origBuildSvgTncs = buildSchematicSvg;
+buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+  syncSheetTncToTnsZones(sheet);
+  const splitIdx = getSheetPenSplitIndex(sheet);
+  const earth = sheet.earthing || project.supply.earthing || 'TN-S';
+
+  // Ak na liste nie je samostatný stĺpec PEN_SPLIT, vykresli štandardne
+  if (splitIdx < 0 || earth !== 'TN-C-S') {
+    return _origBuildSvgTncs(sheet, sheetIdx, totalPages);
+  }
+
+  let svg = _origBuildSvgTncs(sheet, sheetIdx, totalPages);
+  const is1F = project.supply.phaseSystem === '1F_230';
+  const busYN = is1F ? 86 : 104;
+  const busYPE = is1F ? 104 : 118;
+  const colAreaX = 110, colW = 104;
+  const splitMidX = colAreaX + splitIdx * colW + colW / 2;
+  const nOriginX = splitMidX + 10; // presný bod zrodu N v stĺpci PEN_SPLIT!
+
+  // 1) Skráť vodorovnú modrú čiaru N tak, aby začínala AŽ v Bode rozdelenia (nOriginX) a NIE pri prívode QM1!
+  const nBusRegex = new RegExp(`<line x1="[^"]+" y1="${busYN}" x2="1142" y2="${busYN}" stroke="#1d4ed8" stroke-width="1\\.8"\\s*/>`);
+  svg = svg.replace(nBusRegex, `<line x1="${nOriginX}" y1="${busYN}" x2="1142" y2="${busYN}" stroke="#1d4ed8" stroke-width="1.8"/>`);
+
+  // 2) Prelož šikmú normovú značku vodiča N s guličkou doprava ZA Bod rozdelenia (aby nevisela vo vzduchu v TN-C zóne!)
+  const oldNMarkRe = new RegExp(
+    `<line x1="([^"]+)" y1="${busYN - 7}" x2="([^"]+)" y2="${busYN + 7}" stroke="#1d4ed8" stroke-width="1\\.4"/>\\s*<circle cx="[^"]+" cy="${busYN - 7}" r="2\\.2" fill="#1d4ed8"/>`
+  );
+  const newNMarkX = Math.min(1090, nOriginX + 75);
+  svg = svg.replace(oldNMarkRe, drawHorizConductorSymbol(newNMarkX, busYN, 'N', '#1d4ed8'));
+
+  // 3) Doplň vľavo do TN-C časti na zelenú čiaru popis "PEN" a normovú značku PEN, vpravo nechaj "PE"!
+  const inIdx = sheet.items.findIndex(x => x.isIncoming);
+  const penStartX = inIdx >= 0 ? (colAreaX + inIdx * colW + colW / 2 + 28) : 80;
+  if (splitMidX - penStartX > 40) {
+    const penMarkX = Math.round((penStartX + splitMidX) / 2);
+    const extraPenTags = `
+      <text x="${penMarkX - 14}" y="${busYPE - 4}" font-size="8.5" font-weight="900" fill="#16a34a" text-anchor="end">PEN</text>
+      ${drawHorizConductorSymbol(penMarkX + 4, busYPE, 'PEN', '#16a34a')}
+    `;
+    svg = svg.replace('</svg>', `${extraPenTags}</svg>`);
+  }
+
+  return svg;
+};
+
+/* Zabezpeč, aby aj vývody vľavo pred Bodom rozdelenia boli vykreslené bez N (ako TN-C spotrebič 3 PEN na Obr. 1.10) */
+const _orig1PTncs = drawFeederColumn1P;
+drawFeederColumn1P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+  const splitIdx = getSheetPenSplitIndex(sheet);
+  const zoneEarth = (earth === 'TN-C-S' && splitIdx >= 0 && myIdx < splitIdx) ? 'TN-C' : earth;
+  return _orig1PTncs(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, zoneEarth);
+};
+
+const _orig3PTncs = drawFeederColumn3P;
+drawFeederColumn3P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+  const splitIdx = getSheetPenSplitIndex(sheet);
+  const zoneEarth = (earth === 'TN-C-S' && splitIdx >= 0 && myIdx < splitIdx) ? 'TN-C' : earth;
+  return _orig3PTncs(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, zoneEarth);
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  project.sheets.forEach(sh => syncSheetTncToTnsZones(sh));
+  renderAll();
+}
 </script>
 </body>
 </html>
