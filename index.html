@@ -656,8 +656,11 @@ const BASE_CATALOG = [
   { catId: 'SPD-T23-KLIMA', defBrand: 'KIWA', group: 'SPD', kind: 'SPD', title: 'SPD T2 / T3 na vetvu za chráničom (napr. Klimatizácie)', desc: 'Napojiteľná priamo na chránenú lištu za FI chráničom!', polesOpts: ['2P', '4P', '1P'], defSpdType: 'T2+T3', defSpdSys: '1F TN-S (1+1)', defSpdVolt: '230V / Uc 275V', defSpdImp: 'In=5kA / Up≤1,2kV', defPoles: '2P', defI: 0, tePerPole: 1, pvPerPoleBase: 0.25, pvFactor: 0 },
   { catId: 'SPD-PV-DC', defBrand: 'KIWA', group: 'SPD', kind: 'SPD', title: 'SPD FVE DC prepäťovka (1000V / 1500V DC)', desc: '3P (+ / - / PE) pre fotovoltiku', polesOpts: ['3P', '2P'], defSpdType: 'PV DC T1+T2', defSpdSys: 'DC (+/-/PE)', defSpdVolt: '1000V DC', defSpdImp: 'Iimp=12,5kA / Up≤3,8kV', defPoles: '3P', defI: 0, tePerPole: 1, pvPerPoleBase: 0.35, pvFactor: 0 },
 
-  { catId: 'CONT-INST', defBrand: 'NOARK', group: 'CTRL', kind: 'CONTACTOR', title: 'Istič + Inštalačný stýkač (A1/A2) v 1 ceste', desc: 'Kompletná vetva Istič -> Stýkač -> Zariadenie', polesOpts: ['1P', '2P', '3P', '4P'], currents: [16, 20, 25, 40, 63], curves: ['B', 'C'], coils: ['230V AC', '24V AC/DC'], defPoles: '1P', defI: 16, defCurve: 'B', defCoil: '230V AC', tePerPole: 1, pvPerPoleBase: 1.6, pvFactor: 0.025 },
-  { catId: 'CONT-IND', defBrand: 'EATON', group: 'CTRL', kind: 'CONTACTOR', title: '3F Motorový istič + Stýkač + Tepelné relé', desc: '9A až 65A — cesta pre motory / TČ / technológiu', polesOpts: ['3P'], currents: [9, 12, 16, 25, 32, 40, 50, 65], curves: ['C', 'D'], coils: ['230V AC + Tep.relé', '24V DC + Tep.relé'], defPoles: '3P', defI: 25, defCurve: 'C', defCoil: '230V AC + Tep.relé', tePerPole: 1.5, pvPerPoleBase: 2.8, pvFactor: 0.03 },
+ { catId: 'CONT-ONLY', defBrand: 'EATON', group: 'CTRL', kind: 'CONTACTOR_ONLY', title: 'Samostatný stýkač KM (napojiteľný za istič z vedľ. stĺpca!)', desc: 'Čistý stýkač A1/A2 — napojíš ho na výstup ističa FA (napr. stĺpec 3 -> 4)', polesOpts: ['1P', '2P', '3P', '4P'], currents: [9, 12, 16, 20, 25, 32, 40, 63], coils: ['230V AC', '24V DC', '24V AC'], defPoles: '3P', defI: 25, defCoil: '230V AC', tePerPole: 1, pvPerPoleBase: 1.4, pvFactor: 0.02 },
+  { catId: 'CONT-INST', defBrand: 'NOARK', group: 'CTRL', kind: 'CONTACTOR', title: 'Istič + Stýkač (A1/A2) v 1 stĺpci', desc: 'Kompletná vetva Istič -> Stýkač -> Zariadenie v jednom stĺpci', polesOpts: ['1P', '2P', '3P', '4P'], currents: [16, 20, 25, 40, 63], curves: ['B', 'C'], coils: ['230V AC', '24V AC/DC'], defPoles: '3P', defI: 16, defCurve: 'B', defCoil: '230V AC', tePerPole: 1, pvPerPoleBase: 1.6, pvFactor: 0.025 },
+  { catId: 'CONT-IND', defBrand: 'EATON', group: 'CTRL', kind: 'CONTACTOR', title: '3F Motorový spúšťač + Stýkač + Tep. relé + Motor 3~', desc: 'Priamy rozbeh motora (QM/FA -> KM -> F -> Motor M 3~)', polesOpts: ['3P'], currents: [4, 6.3, 10, 16, 25, 32, 40, 63], curves: ['C', 'D'], coils: ['230V AC + Tep.relé', '24V DC + Tep.relé'], defPoles: '3P', defI: 16, defCurve: 'C', defCoil: '230V AC + Tep.relé', defLoad: 'MOTOR_3P', tePerPole: 1.5, pvPerPoleBase: 2.8, pvFactor: 0.03 },
+  { catId: 'MOTOR-REV', defBrand: 'EATON', group: 'CTRL', kind: 'MOTOR_REV_SLAVE', title: 'Reverzný stýkač KM2 (prehodenie fáz L1↔L3 pre Reverz)', desc: 'Vlož do stĺpca vpravo vedľa motorového stýkača — vytvorí Reverz L/P!', polesOpts: ['3P'], currents: [9, 12, 16, 25, 32, 40], coils: ['230V AC (Vzad)', '24V DC (Vzad)'], defPoles: '3P', defI: 16, defCoil: '230V AC (Vzad)', tePerPole: 1, pvPerPoleBase: 1.8, pvFactor: 0.02 },
+  { catId: 'MOTOR-YD-D', defBrand: 'EATON', group: 'CTRL', kind: 'MOTOR_YD_DELTA', title: 'Stýkač Trojuholník KM-Δ + Hviezda KM-Y (pre Y-Δ rozbeh)', desc: 'Vlož vedľa hlavného motorového stĺpca: 1. klik = KM-Δ, 2. klik vedľa = KM-Y', polesOpts: ['3P (Δ Trojuholník)', '3P (Y Hviezda - skrat hore)'], currents: [16, 25, 32, 40, 63], coils: ['230V AC (Δ / Y)', '24V DC (Δ / Y)'], defPoles: '3P (Δ Trojuholník)', defI: 25, defCoil: '230V AC (Δ / Y)', tePerPole: 1, pvPerPoleBase: 2.0, pvFactor: 0.02 },
   { catId: 'RELAY-IMP', defBrand: 'NOARK', group: 'CTRL', kind: 'RELAY', title: 'Istič + Impulzné / Časové / Pomocné relé', desc: '16A • cievka A1/A2 230V AC alebo 24V DC', polesOpts: ['1P', '2P'], currents: [6, 10, 16], curves: ['B'], coils: ['Impulzné 230V', 'Impulzné 24V DC', 'Časové 12–240V'], defPoles: '1P', defI: 10, defCurve: 'B', defCoil: 'Impulzné 230V', tePerPole: 1, pvPerPoleBase: 1.2, pvFactor: 0.01 },
   { catId: 'CTRL-BTN', defBrand: 'EATON', group: 'CTRL', kind: 'CTRL_SYM', title: 'Ovládacie tlačidlo / Prepínač Auto-0-Man / STOP', desc: 'Schematická značka NO tlačidla, NC STOP alebo prepínača', polesOpts: ['1P'], currents: [10], coils: ['Tlačidlo NO (Štart)', 'Tlačidlo NC (Total STOP)', 'Prepínač Auto-0-Man'], defPoles: '1P', defI: 10, defCoil: 'Prepínač Auto-0-Man', tePerPole: 1, pvPerPoleBase: 0.2, pvFactor: 0 },
   { catId: 'SIG-LED', defBrand: 'NOARK', group: 'CTRL', kind: 'SIGNAL_LED', title: 'Modulárna signálka LED (X1/X2)', desc: 'Optická signalizácia fáz L1/L2/L3 alebo chodu', polesOpts: ['1P', '3P (L1-L2-L3)'], currents: [2], coils: ['Zelená 230V', 'Červená 230V', 'Biela 24V DC', 'Trojsignálka L1-L2-L3'], defPoles: '1P', defI: 2, defCoil: 'Zelená 230V', tePerPole: 1, pvPerPoleBase: 0.5, pvFactor: 0 },
@@ -1533,6 +1536,8 @@ function insertNoarkItem(catId) {
     id: 'c_' + Date.now(),
     isIncoming: makeIn,
     parentRcdId: defaultParentRcd, // ID prúdového chrániča, z ktorého chránenej lišty je prvok napájaný!
+    parentFeederId: (cat.kind === 'CONTACTOR_ONLY' || cat.kind === 'MOTOR_REV_SLAVE' || cat.kind === 'MOTOR_YD_DELTA') ? (sh.items.filter(x => x.kind === 'MCB' || x.kind === 'CONTACTOR' || x.kind === 'MAIN_SW').slice(-1)[0]?.id || '') : '',
+    loadSym: cat.defLoad || '',
     subDevice: '',                 // Kaskáda v tej istej ceste pod ističom: '' | 'CONTACTOR' | 'METER' | 'BOTH'
     subLabel: 'KM1 25A (230V)',
     catId: cat.catId,
@@ -1695,6 +1700,28 @@ function renderInspector() {
     </label>` : ''}
 
     ${rcdBusSelectorHtml}
+    ${(!it.isIncoming && it.kind !== 'RCD' && it.kind !== 'PEN_SPLIT') ? `
+    <div class="cascade-box" style="border-color:#38bdf8;background:rgba(56,189,248,0.10);">
+      <div style="font-size:11px;font-weight:800;color:#7dd3fc;margin-bottom:5px;">
+        🔌 SILOVÁ CESTA ZO STĹPCA DO STĹPCA &amp; ZARIADENIE DOLE
+      </div>
+      <div class="form-group">
+        <label>Silový prívod z výstupu vedľajšieho prvku (napr. Istič FA3 → Stýkač KM1):</label>
+        <select onchange="updItem('parentFeederId', this.value)">
+          <option value="" ${!it.parentFeederId ? 'selected' : ''}>— Priamo z prípojnice (horná / chránená lišta) —</option>
+          ${sh.items.filter(x => x.id !== it.id && !x.isIncoming && x.kind !== 'RCD').map(f => `<option value="${f.id}" ${it.parentFeederId === f.id ? 'selected' : ''}>↳ Zo spodku prvku ${esc(f.tag)} (${esc(f.circuit)})</option>`).join('')}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Koncové zariadenie pod svorkovnicou:</label>
+        <select onchange="updItem('loadSym', this.value)">
+          <option value="" ${!it.loadSym ? 'selected' : ''}>Iba výstupné svorky (X..)</option>
+          <option value="MOTOR_3P" ${it.loadSym === 'MOTOR_3P' ? 'selected' : ''}>⚙️ Motor 3-fázový (M 3~) na svorkách U1,V1,W1</option>
+          <option value="MOTOR_1P" ${it.loadSym === 'MOTOR_1P' ? 'selected' : ''}>⚙️ Motor 1-fázový (M 1~)</option>
+          <option value="DEVICE_BOX" ${it.loadSym === 'DEVICE_BOX' ? 'selected' : ''}>📦 Zariadenie / Technológia (blok pod svorkami)</option>
+        </select>
+      </div>
+    </div>` : ''}
     ${cascadeHtml}
 
     <div class="form-group"><label>Zmeniť základný prístroj</label><select onchange="switchItemCatalog('${it.id}', this.value)">${catOptions}</select></div>
@@ -2617,41 +2644,122 @@ function drawRcdColumn(it, xLeft, xMid, busY, rcdInfo, cols, is1F, earth, is3P) 
   return s.join('');
 }
 
-/* --- VÝVODOVÝ STĹPEC 1P: NAPÁJANÝ BUĎ Z HLAVNEJ LIŠTY ALEBO Z CHRÁNENEJ LIŠTY ZA CHRÁNIČOM + KASKÁDA POD ISTIČOM --- */
+/* --- POMOCNÉ VYKRESLENIE ZARIADENIA / MOTORA POD SVORKAMI (1P AJ 3P) --- */
+function drawBottomLoad1P(it, lx, nx, pex, hasNWire) {
+  if (!it.loadSym) return '';
+  let g = [];
+  if (it.loadSym === 'MOTOR_3P' || it.loadSym === 'MOTOR_1P') {
+    const label = it.loadSym === 'MOTOR_3P' ? '3~' : '1~';
+    g.push(`<line x1="${lx}" y1="487" x2="${lx}" y2="495" stroke="#0f172a" stroke-width="1.4"/>`);
+    if (hasNWire && it.loadSym === 'MOTOR_1P') {
+      g.push(`<line x1="${nx}" y1="487" x2="${nx}" y2="493" stroke="#1d4ed8" stroke-width="1.2"/>`);
+      g.push(`<line x1="${nx}" y1="493" x2="${lx+6}" y2="498" stroke="#1d4ed8" stroke-width="1.2"/>`);
+    }
+    if (it.hasPE) {
+      g.push(`<line x1="${pex}" y1="487" x2="${pex}" y2="504" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="3,2"/>`);
+      g.push(`<line x1="${pex}" y1="504" x2="${lx+11}" y2="504" stroke="#16a34a" stroke-width="1.2"/>`);
+    }
+    g.push(`<circle cx="${lx}" cy="505" r="10.5" fill="#fff" stroke="#000" stroke-width="1.4"/>`);
+    g.push(`<text x="${lx}" y="504.5" font-size="7.8" font-weight="800" text-anchor="middle">M</text>`);
+    g.push(`<text x="${lx}" y="512" font-size="6.5" font-weight="700" text-anchor="middle">${label}</text>`);
+  } else if (it.loadSym === 'DEVICE_BOX') {
+    g.push(`<line x1="${lx}" y1="487" x2="${lx}" y2="496" stroke="#0f172a" stroke-width="1.3"/>`);
+    g.push(`<rect x="${lx-18}" y="496" width="44" height="17" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>`);
+    g.push(`<text x="${lx+4}" y="507" font-size="7" font-weight="800" text-anchor="middle">${escSvg(trunc(it.room || 'ZARIAD.', 10))}</text>`);
+  }
+  return g.join('');
+}
+
+function drawBottomLoad3P(it, startX, spacing, poles, pex, hasPE) {
+  if (!it.loadSym) return '';
+  let g = [];
+  const midX = startX + spacing;
+  if (it.loadSym === 'MOTOR_3P' || it.loadSym === 'MOTOR_1P') {
+    const is3M = it.loadSym === 'MOTOR_3P' && poles.length >= 3;
+    const cx = is3M ? (startX + spacing) : startX;
+    if (is3M) {
+      g.push(`<line x1="${startX}" y1="487" x2="${cx - 7}" y2="497" stroke="#0f172a" stroke-width="1.2"/>`);
+      g.push(`<line x1="${startX + spacing}" y1="487" x2="${cx}" y2="494" stroke="#92400e" stroke-width="1.2"/>`);
+      g.push(`<line x1="${startX + 2*spacing}" y1="487" x2="${cx + 7}" y2="497" stroke="#64748b" stroke-width="1.2"/>`);
+      g.push(`<text x="${startX - 2}" y="494" font-size="5.8" font-weight="700" text-anchor="end">U1</text>`);
+      g.push(`<text x="${startX + spacing - 2}" y="493" font-size="5.8" font-weight="700" text-anchor="end">V1</text>`);
+      g.push(`<text x="${startX + 2*spacing + 8}" y="494" font-size="5.8" font-weight="700">W1</text>`);
+    } else {
+      g.push(`<line x1="${startX}" y1="487" x2="${cx}" y2="494" stroke="#0f172a" stroke-width="1.2"/>`);
+    }
+    if (hasPE) {
+      g.push(`<line x1="${pex}" y1="487" x2="${pex}" y2="505" stroke="#16a34a" stroke-width="1.1" stroke-dasharray="3,2"/>`);
+      g.push(`<line x1="${pex}" y1="505" x2="${cx + 11}" y2="505" stroke="#16a34a" stroke-width="1.1"/>`);
+    }
+    g.push(`<circle cx="${cx}" cy="505" r="10.5" fill="#fff" stroke="#000" stroke-width="1.4"/>`);
+    g.push(`<text x="${cx}" y="504.5" font-size="7.8" font-weight="800" text-anchor="middle">M</text>`);
+    g.push(`<text x="${cx}" y="512" font-size="6.5" font-weight="700" text-anchor="middle">${it.loadSym === 'MOTOR_3P' ? '3~' : '1~'}</text>`);
+  } else if (it.loadSym === 'DEVICE_BOX') {
+    const wBox = Math.max(42, (poles.length) * spacing + 14);
+    poles.forEach((_, i) => {
+      g.push(`<line x1="${startX + i*spacing}" y1="487" x2="${startX + i*spacing}" y2="496" stroke="#0f172a" stroke-width="1.2"/>`);
+    });
+    g.push(`<rect x="${startX - 7}" y="496" width="${wBox}" height="17" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.2"/>`);
+    g.push(`<text x="${startX - 7 + wBox/2}" y="507" font-size="7" font-weight="800" text-anchor="middle">${escSvg(trunc(it.room || 'ZARIAD.', 11))}</text>`);
+  }
+  return g.join('');
+}
+
+/* --- VÝVODOVÝ STĹPEC 1P (VRÁTANE SILOVEJ CESTY ZO STĹPCA DO STĹPCA, REVERZU A Y-Δ) --- */
 function drawFeederColumn1P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, earth) {
   let s = [];
+  const sh = getActiveSheet();
+  const myIdx = sh.items.findIndex(x => x.id === it.id);
+  const srcIdx = it.parentFeederId ? sh.items.findIndex(x => x.id === it.parentFeederId) : -1;
+
   const mainPhase = is1F ? 'L1' : (it.phases[0] || 'L1');
   const lineCol = mainPhase === 'L1' ? cols.COL_L1 : (mainPhase === 'L2' ? cols.COL_L2 : cols.COL_L3);
-  const hasNWire = earth !== 'TN-C' && earth !== 'IT' && it.hasN;
+  const hasNWire = earth !== 'TN-C' && earth !== 'IT' && it.hasN && it.kind !== 'MOTOR_REV_SLAVE' && it.kind !== 'MOTOR_YD_DELTA';
 
-  // Ak je prvok zavesený za chráničom (rcdFeed), odoberá L aj N priamo z CHRÁNENEJ LIŠTY chrániča (nie z hornej nechránenej!)
   const tapLY = rcdFeed ? rcdFeed.subBusY.L1 : (busY[mainPhase] || busY.L1);
   const tapNY = rcdFeed ? rcdFeed.subBusY.N  : busY.N;
-  const devTopY = rcdFeed ? 286 : 204;
+  const isStarY = it.kind === 'MOTOR_YD_DELTA' && String(it.poles || '').includes('Hviezda');
+  const devTopY = (srcIdx >= 0 || rcdFeed) ? 286 : 204;
 
   const lx = it.kind === 'SPD' ? xMid + 4 : xMid - 6;
   const nx = lx + 14;
   const pex = lx + 25;
 
-  // Prívod L z príslušnej zbernice (hlavnej alebo chránenej RCD) do prístroja
-  s.push(`<circle cx="${lx}" cy="${tapLY}" r="3.1" fill="${lineCol}"/>`);
-  s.push(`<line x1="${lx}" y1="${tapLY}" x2="${lx}" y2="${devTopY}" stroke="${lineCol}" stroke-width="1.5"/>`);
-
- if (!rcdFeed) {
-    const phaseCnt = is1F ? 1 : it.phases.length;
-    if (phaseCnt > 1) {
-      s.push(`<line x1="${lx-5}" y1="164" x2="${lx+5}" y2="154" stroke="#000" stroke-width="1.1"/>`);
-      s.push(`<text x="${lx+7}" y="162" font-size="8.2" font-weight="700">${phaseCnt}</text>`);
+  // 1. HORNÝ PRÍVOD DO STĹPCA: buď zo zbernice, alebo SILOVÝ MOST Z VEDĽAJŠIEHO STĹPCA (napr. zo spodku ističa FA3 -> hore na stýkač KM1!)
+  if (isStarY) {
+    // Pri stýkači HVIEZDA (KM-Y) sú horné póly vyzkratované do hviezdy (Y-mostík hore)!
+    s.push(`<line x1="${lx - 12}" y1="${devTopY - 12}" x2="${lx + 12}" y2="${devTopY - 12}" stroke="#000" stroke-width="2"/>`);
+    s.push(`<line x1="${lx}" y1="${devTopY - 12}" x2="${lx}" y2="${devTopY}" stroke="${lineCol}" stroke-width="1.6"/>`);
+    s.push(`<text x="${lx}" y="${devTopY - 17}" font-size="8" font-weight="800" fill="#0369a1" text-anchor="middle">Y-skrat (U2-V2-W2)</text>`);
+  } else if (srcIdx >= 0 && srcIdx !== myIdx) {
+    const srcMid = 110 + srcIdx * colW + colW / 2;
+    const srcLx = srcMid - 6;
+    const bridgeTapY = it.kind === 'MOTOR_REV_SLAVE' ? 268 : 272; // pod ističom zdrojového stĺpca
+    const bridgeTopY = devTopY - 16;
+    s.push(`<circle cx="${srcLx}" cy="${bridgeTapY}" r="3.2" fill="${lineCol}"/>`);
+    s.push(`<path d="M ${srcLx} ${bridgeTapY} L ${lx} ${bridgeTapY} L ${lx} ${devTopY}" fill="none" stroke="${lineCol}" stroke-width="1.6"/>`);
+    if (hasNWire) {
+      const srcNx = srcLx + 14;
+      s.push(`<circle cx="${srcNx}" cy="${bridgeTapY + 6}" r="3" fill="${cols.COL_N}"/>`);
+      s.push(`<path d="M ${srcNx} ${bridgeTapY + 6} L ${nx} ${bridgeTapY + 6} L ${nx} 480" fill="none" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
     }
-    if (!is1F) {
-      s.push(`<text x="${lx-6}" y="152" font-size="7.8" font-weight="700" text-anchor="end" fill="#334155">${it.phases.join(',')}</text>`);
+    s.push(`<text x="${(srcLx + lx)/2}" y="${bridgeTapY - 4}" font-size="7.2" font-weight="800" fill="#0369a1" text-anchor="middle">${it.kind === 'MOTOR_REV_SLAVE' ? 'Odbočenie pred KM1' : 'Silová cesta z ' + escSvg(sh.items[srcIdx].tag)}</text>`);
+  } else {
+    s.push(`<circle cx="${lx}" cy="${tapLY}" r="3.1" fill="${lineCol}"/>`);
+    s.push(`<line x1="${lx}" y1="${tapLY}" x2="${lx}" y2="${devTopY}" stroke="${lineCol}" stroke-width="1.5"/>`);
+    if (!rcdFeed) {
+      const phaseCnt = is1F ? 1 : it.phases.length;
+      if (phaseCnt > 1) {
+        s.push(`<line x1="${lx-5}" y1="164" x2="${lx+5}" y2="154" stroke="#000" stroke-width="1.1"/>`);
+        s.push(`<text x="${lx+7}" y="162" font-size="8.2" font-weight="700">${phaseCnt}</text>`);
+      }
+      if (!is1F) s.push(`<text x="${lx-6}" y="152" font-size="7.8" font-weight="700" text-anchor="end" fill="#334155">${it.phases.join(',')}</text>`);
     }
   }
 
-  // Značka hlavného prvku v stĺpci
+  // 2. ZNAČKA PRÍSTROJA V 1P
   s.push(drawSymbol1P(it, lx, devTopY, lineCol));
 
-  // Špeciálne vykreslenie SPD (funguje na hlavnej lište aj na chránenej lište za chráničom pre klimatizácie!)
   if (it.kind === 'SPD') {
     const bxLeft = lx - 12;
     s.push(`<text x="${bxLeft}" y="${devTopY+8}" font-size="9.2" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
@@ -2665,7 +2773,6 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, ea
       s.push(`<circle cx="${nx}" cy="${tapNY}" r="3.1" fill="${cols.COL_N}"/>`);
       s.push(`<line x1="${nx}" y1="${tapNY}" x2="${nx}" y2="${devTopY}" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
     }
-    // PE zvod SPD vždy na hlavnú ochrannú zbernicu PE / MET
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="3.1" fill="${cols.COL_PE}"/>`);
     s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="${devTopY+66}" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="5,2"/>`);
     s.push(`<line x1="${lx}" y1="${devTopY+66}" x2="${pex}" y2="${devTopY+66}" stroke="${cols.COL_PE}" stroke-width="1.4"/>`);
@@ -2675,14 +2782,18 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, ea
     return s.join('');
   }
 
-  // Popis ističa / prístroja
-  s.push(`<text x="${lx-12}" y="${devTopY+12}" font-size="9.2" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
-  s.push(`<text x="${lx-12}" y="${devTopY+23}" font-size="7.5" text-anchor="end">${escSvg(trunc(it.brand || '', 11))}</text>`);
-  s.push(`<text x="${lx-12}" y="${devTopY+34}" font-size="7.8" font-weight="700" text-anchor="end">${escSvg(trunc(it.rating, 13))}</text>`);
+  // Popisy vedľa prístroja
+  const lblOffX = (it.kind === 'CONTACTOR_ONLY' || it.kind === 'MOTOR_REV_SLAVE' || it.kind === 'MOTOR_YD_DELTA') ? lx + 10 : lx - 12;
+  const lblAnchor = (it.kind === 'CONTACTOR_ONLY' || it.kind === 'MOTOR_REV_SLAVE' || it.kind === 'MOTOR_YD_DELTA') ? 'start' : 'end';
+  s.push(`<text x="${lblOffX}" y="${devTopY+12}" font-size="9.2" font-weight="800" text-anchor="${lblAnchor}">${escSvg(it.tag)}</text>`);
+  s.push(`<text x="${lblOffX}" y="${devTopY+23}" font-size="7.5" text-anchor="${lblAnchor}">${escSvg(trunc(it.brand || '', 11))}</text>`);
+  s.push(`<text x="${lblOffX}" y="${devTopY+34}" font-size="7.8" font-weight="700" text-anchor="${lblAnchor}">${escSvg(trunc(it.rating, 13))}</text>`);
 
-  let curBottomY = (it.kind === 'CONTACTOR' || it.kind === 'RELAY') ? devTopY + 124 : (it.kind === 'METER' || it.kind === 'PSU_24V' ? devTopY + 114 : devTopY + 56);
+  let curBottomY = (it.kind === 'CONTACTOR' || it.kind === 'RELAY')
+    ? devTopY + 124
+    : (it.kind === 'METER' || it.kind === 'PSU_24V' ? devTopY + 114 : devTopY + 56);
 
-  // KASKÁDOVÉ PRVKY V TEJ ISTEJ CESTE POD ISTIČOM (Istič -> Stýkač -> Elektromer kWh -> Zariadenie)!
+  // Kaskáda v tej istej ceste pod ističom
   if (it.subDevice === 'CONTACTOR' || it.subDevice === 'BOTH') {
     const ky = curBottomY + 14;
     s.push(`<line x1="${lx}" y1="${curBottomY}" x2="${lx}" y2="${ky}" stroke="${lineCol}" stroke-width="1.5"/>`);
@@ -2703,12 +2814,29 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, ea
     curBottomY = my + 32;
   }
 
-  // Dojazd L na výstupnú svorku dole
+  // SPODNÉ UKONČENIE: pri Reverze sa vracia späť na hlavnú vetvu motora s označením L1↔L3; pri Y-stýkači sa spája so stýkačom Δ!
+  if (it.kind === 'MOTOR_REV_SLAVE' && srcIdx >= 0) {
+    const srcMid = 110 + srcIdx * colW + colW / 2;
+    const srcLx = srcMid - 6;
+    s.push(`<path d="M ${lx} ${curBottomY} L ${lx} 452 L ${srcLx} 452" fill="none" stroke="${lineCol}" stroke-width="1.6"/>`);
+    s.push(`<circle cx="${srcLx}" cy="452" r="3.2" fill="${lineCol}"/>`);
+    s.push(`<rect x="${lx - 26}" y="426" width="52" height="15" rx="2" fill="#fef3c7" stroke="#d97706" stroke-width="1"/>`);
+    s.push(`<text x="${lx}" y="436.5" font-size="7.4" font-weight="800" fill="#b45309" text-anchor="middle">L1 ↔ L3</text>`);
+    return s.join('');
+  }
+
+  if (isStarY && myIdx > 0) {
+    const prevMid = 110 + (myIdx - 1) * colW + colW / 2;
+    const prevLx = prevMid - 6;
+    s.push(`<path d="M ${lx} ${curBottomY} L ${lx} 456 L ${prevLx} 456" fill="none" stroke="${lineCol}" stroke-width="1.5"/>`);
+    s.push(`<circle cx="${prevLx}" cy="456" r="3.2" fill="${lineCol}"/>`);
+    return s.join('');
+  }
+
   s.push(`<line x1="${lx}" y1="${curBottomY}" x2="${lx}" y2="480" stroke="${lineCol}" stroke-width="1.5"/>`);
   s.push(`<circle cx="${lx}" cy="484" r="3.3" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
 
-  // Vodič N (z chránenej lišty N-RCD alebo z hlavnej N prípojnice) až dole ku svorke!
-  if (hasNWire) {
+  if (hasNWire && srcIdx < 0) {
     s.push(`<circle cx="${nx}" cy="${tapNY}" r="3.1" fill="${cols.COL_N}"/>`);
     if (it.nThroughPole || it.kind === 'RCBO') {
       s.push(`<line x1="${nx}" y1="${tapNY}" x2="${nx}" y2="${devTopY}" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
@@ -2719,20 +2847,21 @@ function drawFeederColumn1P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, ea
       s.push(`<line x1="${nx}" y1="${tapNY}" x2="${nx}" y2="480" stroke="${cols.COL_N}" stroke-width="1.4"/>`);
     }
     s.push(`<circle cx="${nx}" cy="484" r="3.3" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.3"/>`);
+  } else if (hasNWire && srcIdx >= 0) {
+    s.push(`<circle cx="${nx}" cy="484" r="3.3" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.3"/>`);
   }
 
-  // Ochranný vodič PE z hornej PE zbernice až na svorku
   if (it.hasPE) {
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="3.1" fill="${cols.COL_PE}"/>`);
     s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="480" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
     s.push(`<circle cx="${pex}" cy="484" r="3.3" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
   }
 
-  s.push(`<text x="${lx-6}" y="488" font-size="8" font-weight="700" text-anchor="end">${escSvg(it.term)}</text>`);
+  s.push(`<text x="${lx-6}" y="488" font-size="7.8" font-weight="700" text-anchor="end">${escSvg(it.term)}</text>`);
+  s.push(drawBottomLoad1P(it, lx, nx, pex, hasNWire));
   return s.join('');
 }
 
-/* PLNÁ NORMOVÁ ZNAČKA ISTIČA S TEPELNOU (OBDĹŽNIK) AJ SKRATOVOU ELEKTROMAGNETICKOU SPÚŠŤOU (OBLÚČIK I>)! */
 function drawBreakerContact(x, yTop, col) {
   return `
     <line x1="${x-3.2}" y1="${yTop-3.2}" x2="${x+3.2}" y2="${yTop+3.2}" stroke="#000" stroke-width="1.3"/>
@@ -2751,6 +2880,13 @@ function drawSymbol1P(it, x, yTop, col) {
     g.push(`<line x1="${x-5}" y1="${yTop+36}" x2="${x+5}" y2="${yTop+36}" stroke="#000" stroke-width="1.5"/>`);
     g.push(`<line x1="${x}" y1="${yTop+36}" x2="${x}" y2="${yTop+56}" stroke="${col}" stroke-width="1.5"/>`);
     g.push(`<line x1="${x}" y1="${yTop}" x2="${x-10}" y2="${yTop+33}" stroke="#000" stroke-width="1.8"/>`);
+  } else if (it.kind === 'CONTACTOR_ONLY' || it.kind === 'MOTOR_REV_SLAVE' || it.kind === 'MOTOR_YD_DELTA') {
+    // Čistý stýkač bez ističa (A1/A2 cievka + spínací kontakt!)
+    g.push(`<rect x="${x-30}" y="${yTop+8}" width="18" height="24" fill="#fff" stroke="#000" stroke-width="1.2"/>`);
+    g.push(`<text x="${x-21}" y="${yTop+23}" font-size="6.8" font-weight="800" text-anchor="middle">A1/A2</text>`);
+    g.push(`<line x1="${x-12}" y1="${yTop+20}" x2="${x-4}" y2="${yTop+20}" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
+    g.push(`<line x1="${x}" y1="${yTop}" x2="${x-9}" y2="${yTop+34}" stroke="#000" stroke-width="1.7"/>`);
+    g.push(`<line x1="${x}" y1="${yTop+36}" x2="${x}" y2="${yTop+56}" stroke="${col}" stroke-width="1.5"/>`);
   } else if (it.kind === 'SPD') {
     const boxTxt = trunc(it.spdBoxText || 'SPD', 8);
     g.push(`<rect x="${x-9}" y="${yTop}" width="32" height="66" fill="#f8fafc" stroke="#000" stroke-width="1.4"/>`);
@@ -2821,7 +2957,7 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
   const swTopY = 340, swBotY = 382;
   if (!is3P) {
     const lx = inWireX.L1, nx = inWireX.N, pex = inWireX.PE;
-  s.push(`<text x="${lx - 8}" y="${swTopY - 18}" font-size="9.5" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
+    s.push(`<text x="${lx - 8}" y="${swTopY - 18}" font-size="9.5" font-weight="800" text-anchor="end">${escSvg(it.tag)}</text>`);
     s.push(`<text x="${lx - 8}" y="${swTopY - 7}" font-size="7.5" fill="#334155" text-anchor="end">${escSvg(trunc(it.brand || '', 12))}</text>`);
     s.push(`<text x="${lx - 8}" y="${swTopY + 4}" font-size="8" font-weight="700" text-anchor="end">${escSvg(it.rating)}</text>`);
     s.push(`<circle cx="${lx}" cy="486" r="3.5" fill="#fff" stroke="#000" stroke-width="1.4"/>`);
@@ -2876,38 +3012,79 @@ function drawIncomingColumn(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, ea
   return s.join('');
 }
 
+/* --- KOMPLETNÝ 3-PÓLOVÝ ENGINE: SKUTOČNÉ SPÍNACIE KONTAKTY STÝKAČA KM (NIE PRÁZDNY OBDĹŽNIK!),
+       SILOVÉ MOSTY L1-L2-L3 ZO STĹPCA DO STĹPCA, REVERZÁCIA L1↔L3, HVIEZDA-TROJUHOLNÍK Y-Δ A MOTOR M 3~ --- */
 function drawFeederColumn3P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, earth) {
   let s = [];
-  const activePhases = is1F ? ['L1'] : [...it.phases];
+  const sh = getActiveSheet();
+  const myIdx = sh.items.findIndex(x => x.id === it.id);
+  const srcIdx = it.parentFeederId ? sh.items.findIndex(x => x.id === it.parentFeederId) : -1;
+
+  const isPureContactor = it.kind === 'CONTACTOR_ONLY' || it.kind === 'MOTOR_REV_SLAVE' || it.kind === 'MOTOR_YD_DELTA';
+  const isStarY = it.kind === 'MOTOR_YD_DELTA' && String(it.poles || '').includes('Hviezda');
+  const hasSeriesContactor = it.kind === 'CONTACTOR' || it.kind === 'RELAY' || it.subDevice === 'CONTACTOR' || it.subDevice === 'BOTH';
+  const hasSeriesMeter = it.kind === 'METER' || it.subDevice === 'METER' || it.subDevice === 'BOTH';
+
+  const activePhases = is1F ? ['L1'] : (it.phases.length ? [...it.phases] : ['L1','L2','L3']);
   const poles = [...activePhases];
-  const hasNWire = earth !== 'TN-C' && earth !== 'IT' && it.hasN;
+  const hasNWire = earth !== 'TN-C' && earth !== 'IT' && it.hasN && it.kind !== 'MOTOR_REV_SLAVE' && it.kind !== 'MOTOR_YD_DELTA';
   if (hasNWire && (it.nThroughPole || it.kind === 'RCBO' || it.kind === 'SPD' || it.kind === 'METER')) poles.push('N');
 
   const topBusMap = rcdFeed ? rcdFeed.subBusY : busY;
-  const devTopY = rcdFeed ? 286 : 208;
-  const spacing = 13, startX = xMid - ((poles.length - 1) * spacing) / 2 - 6;
+  const spacing = 12;
+  const startX = xMid - ((poles.length - 1) * spacing) / 2 + (isPureContactor || hasSeriesContactor ? 6 : -4);
+  const devTopY = (srcIdx >= 0 || rcdFeed) ? 290 : 210;
 
-  s.push(`<text x="${xLeft+5}" y="${devTopY-18}" font-size="9.2" font-weight="800">${escSvg(it.tag)}</text>`);
-  s.push(`<text x="${xLeft+5}" y="${devTopY-7}" font-size="7.4" font-weight="700" fill="#334155">${escSvg(trunc(it.typeLabel, 17))}</text>`);
+  // Popis stĺpca
+  s.push(`<text x="${xLeft+4}" y="${devTopY - 22}" font-size="9" font-weight="800">${escSvg(it.tag)}</text>`);
+  s.push(`<text x="${xLeft+4}" y="${devTopY - 11}" font-size="7.2" font-weight="700" fill="#334155">${escSvg(trunc(it.typeLabel, 17))}</text>`);
 
-  poles.forEach((p, idx) => {
-    const px = startX + idx * spacing, pyTap = topBusMap[p] || topBusMap.L1;
-    const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
-    s.push(`<circle cx="${px}" cy="${pyTap}" r="2.8" fill="${pCol}"/>`);
-    s.push(`<line x1="${px}" y1="${pyTap}" x2="${px}" y2="${devTopY}" stroke="${pCol}" stroke-width="1.3"/>`);
-    if (it.kind === 'SPD') {
+  // 1. HORNÉ NAPÁJANIE PÓLOV: buď zo zbernice, alebo vyzkratovaná HVIEZDA Y, alebo 3-fázový silový most z vedľajšieho stĺpca (napr. zo spodku ističa FA3)!
+  if (isStarY && poles.length >= 3) {
+    // HVIEZDA (KM-Y): horné póly L1-L2-L3 spojené nakrátko vodorovným hviezdicovým mostíkom!
+    const yShort = devTopY - 12;
+    s.push(`<line x1="${startX}" y1="${yShort}" x2="${startX + 2*spacing}" y2="${yShort}" stroke="#000" stroke-width="2"/>`);
+    for (let i = 0; i < 3; i++) {
+      const px = startX + i * spacing;
+      s.push(`<circle cx="${px}" cy="${yShort}" r="2.5" fill="#000"/>`);
+      s.push(`<line x1="${px}" y1="${yShort}" x2="${px}" y2="${devTopY}" stroke="#000" stroke-width="1.4"/>`);
+    }
+    s.push(`<text x="${startX + spacing}" y="${yShort - 5}" font-size="7.5" font-weight="800" fill="#0369a1" text-anchor="middle">Y-mostík</text>`);
+  } else if (srcIdx >= 0 && srcIdx !== myIdx) {
+    // 3-FÁZOVÝ SILOVÝ PRECHOD Z VEDĽAJŠIEHO STĹPCA (napr. spodok ističa FA3 -> vrch stýkača KM1 alebo odbočenie na Reverz / Trojuholník!)
+    const srcItem = sh.items[srcIdx];
+    const srcHasKm = srcItem.kind === 'CONTACTOR' || srcItem.subDevice === 'CONTACTOR';
+    const srcStartX = (110 + srcIdx * colW + colW / 2) - ((poles.length - 1) * spacing) / 2 + (srcHasKm ? 6 : -4);
+    const tapBaseY = 262; // presne pod ističom zdrojového stĺpca (pred jeho stýkačom KM1!)
+
+    poles.forEach((p, i) => {
+      const srcPx = srcStartX + i * spacing;
+      const dstPx = startX + i * spacing;
+      const stepY = tapBaseY + i * 5;
+      const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
+      s.push(`<circle cx="${srcPx}" cy="${stepY}" r="2.7" fill="${pCol}"/>`);
+      s.push(`<path d="M ${srcPx} ${stepY} L ${dstPx} ${stepY} L ${dstPx} ${devTopY}" fill="none" stroke="${pCol}" stroke-width="1.35"/>`);
+    });
+  } else {
+    // Klasický prívod z hornej (alebo chránenej RCD) prípojnice
+    poles.forEach((p, idx) => {
+      const px = startX + idx * spacing;
+      const pyTap = topBusMap[p] || topBusMap.L1;
+      const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
+      s.push(`<circle cx="${px}" cy="${pyTap}" r="2.8" fill="${pCol}"/>`);
+      s.push(`<line x1="${px}" y1="${pyTap}" x2="${px}" y2="${devTopY}" stroke="${pCol}" stroke-width="1.3"/>`);
+    });
+  }
+
+  // 2. VYKRESLENIE SAMOTNÉHO PRÍSTROJA V 3P (SPD / Čistý stýkač KM / Istič + sériový stýkač KM + tepelné relé)
+  const rightEdge = startX + (poles.length - 1) * spacing;
+
+  if (it.kind === 'SPD') {
+    poles.forEach((p, idx) => {
+      const px = startX + idx * spacing;
       s.push(`<rect x="${px-4.5}" y="${devTopY}" width="9" height="28" fill="#f8fafc" stroke="#000" stroke-width="1.2"/>`);
       s.push(`<line x1="${px}" y1="${devTopY+28}" x2="${px}" y2="${devTopY+44}" stroke="${cols.COL_PE}" stroke-width="1.2"/>`);
-    } else {
-      s.push(`<line x1="${px}" y1="${devTopY}" x2="${px-5.5}" y2="${devTopY+28}" stroke="#000" stroke-width="1.5"/>`);
-      s.push(`<path d="M ${px} ${devTopY+28} A 3.5 3.5 0 1 0 ${px} ${devTopY+35}" fill="none" stroke="#000" stroke-width="1.1"/>`);
-      s.push(`<line x1="${px}" y1="${devTopY+35}" x2="${px}" y2="480" stroke="${pCol}" stroke-width="1.3"/>`);
-      s.push(`<circle cx="${px}" cy="484" r="3" fill="#fff" stroke="${pCol}" stroke-width="1.2"/>`);
-    }
-  });
-
-  const rightEdge = startX + (poles.length - 1) * spacing;
-  if (it.kind === 'SPD') {
+    });
     const pex = rightEdge + 11;
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.8" fill="${cols.COL_PE}"/>`);
     s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="${devTopY+44}" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="5,2"/>`);
@@ -2918,25 +3095,144 @@ function drawFeederColumn3P(it, xLeft, xMid, colW, busY, rcdFeed, cols, is1F, ea
     return s.join('');
   }
 
+  let afterMainY = devTopY;
+
+  if (isPureContactor) {
+    // SKUTOČNÉ SPÍNACIE KONTAKTY 3-PÓLOVÉHO STÝKAČA KM + CIEVKA A1/A2 VĽAVO!
+    const coilX = startX - 24;
+    s.push(`<rect x="${coilX}" y="${devTopY+3}" width="16" height="22" fill="#fff" stroke="#000" stroke-width="1.2"/>`);
+    s.push(`<text x="${coilX+8}" y="${devTopY+16}" font-size="6.2" font-weight="800" text-anchor="middle">A1/A2</text>`);
+    s.push(`<line x1="${coilX+16}" y1="${devTopY+14}" x2="${rightEdge - 2}" y2="${devTopY+14}" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
+    poles.forEach((p, idx) => {
+      const px = startX + idx * spacing;
+      s.push(`<line x1="${px}" y1="${devTopY}" x2="${px-5.5}" y2="${devTopY+28}" stroke="#000" stroke-width="1.6"/>`);
+    });
+    afterMainY = devTopY + 30;
+  } else {
+    // 3-PÓLOVÝ ISTIČ / VYPÍNAČ (s tepelnou + skratovou spúšťou)
+    if (poles.length > 1) {
+      s.push(`<line x1="${startX - 4}" y1="${devTopY+14}" x2="${rightEdge}" y2="${devTopY+14}" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
+    }
+    poles.forEach((p, idx) => {
+      const px = startX + idx * spacing;
+      s.push(`<line x1="${px-2.5}" y1="${devTopY-2.5}" x2="${px+2.5}" y2="${devTopY+2.5}" stroke="#000" stroke-width="1.1"/>`);
+      s.push(`<line x1="${px+2.5}" y1="${devTopY-2.5}" x2="${px-2.5}" y2="${devTopY+2.5}" stroke="#000" stroke-width="1.1"/>`);
+      s.push(`<line x1="${px}" y1="${devTopY}" x2="${px-5.5}" y2="${devTopY+26}" stroke="#000" stroke-width="1.55"/>`);
+      if (it.kind !== 'MAIN_SW') {
+        s.push(`<path d="M ${px} ${devTopY+27} A 3.5 3.5 0 1 0 ${px} ${devTopY+34}" fill="none" stroke="#000" stroke-width="1.15"/>`);
+      }
+    });
+    afterMainY = it.kind === 'MAIN_SW' ? devTopY + 28 : devTopY + 34;
+
+    // AK JE POD ISTIČOM STÝKAČ (Istič -> Stýkač -> Zariadenie), VYKRESLI SKUTOČNÉ SPÍNACIE KONTAKTY STÝKAČA S CIEVKOU A1/A2!
+    if (hasSeriesContactor) {
+      const kmY = 332;
+      const coilX = startX - 24;
+      poles.forEach((p, idx) => {
+        const px = startX + idx * spacing;
+        const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
+        s.push(`<line x1="${px}" y1="${afterMainY}" x2="${px}" y2="${kmY}" stroke="${pCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${px}" y1="${kmY}" x2="${px-5.5}" y2="${kmY+28}" stroke="#000" stroke-width="1.6"/>`);
+      });
+      s.push(`<rect x="${coilX}" y="${kmY+3}" width="16" height="22" fill="#fff" stroke="#000" stroke-width="1.2"/>`);
+      s.push(`<text x="${coilX+8}" y="${kmY+16}" font-size="6.2" font-weight="800" text-anchor="middle">A1/A2</text>`);
+      s.push(`<line x1="${coilX+16}" y1="${kmY+14}" x2="${rightEdge - 2}" y2="${kmY+14}" stroke="#000" stroke-width="1" stroke-dasharray="2,2"/>`);
+      s.push(`<text x="${coilX+8}" y="${kmY+34}" font-size="6.8" font-weight="800" fill="#c2410c" text-anchor="middle">${escSvg(trunc(it.subLabel || 'KM1', 9))}</text>`);
+      afterMainY = kmY + 30;
+
+      // Ak ide o motorový vývod s tepelným nadprúdovým relé, dokresli tepelné články pod stýkačom!
+      if (String(it.coil || '').includes('Tep.relé')) {
+        const thY = afterMainY + 12;
+        poles.forEach((p, idx) => {
+          const px = startX + idx * spacing;
+          const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
+          s.push(`<line x1="${px}" y1="${afterMainY}" x2="${px}" y2="${thY}" stroke="${pCol}" stroke-width="1.35"/>`);
+          s.push(`<path d="M ${px} ${thY} L ${px-4} ${thY} L ${px-4} ${thY+8} L ${px} ${thY+8} L ${px} ${thY+14}" fill="none" stroke="#000" stroke-width="1.2"/>`);
+        });
+        s.push(`<text x="${startX - 10}" y="${thY+9}" font-size="6.8" font-weight="700" text-anchor="end">F-relé</text>`);
+        afterMainY = thY + 14;
+      }
+    }
+
+    if (hasSeriesMeter) {
+      const mY = afterMainY + 14;
+      poles.forEach((p, idx) => {
+        const px = startX + idx * spacing;
+        const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
+        s.push(`<line x1="${px}" y1="${afterMainY}" x2="${px}" y2="${mY}" stroke="${pCol}" stroke-width="1.35"/>`);
+      });
+      s.push(`<rect x="${startX - 6}" y="${mY}" width="${(poles.length-1)*spacing + 12}" height="28" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
+      s.push(`<text x="${startX + ((poles.length-1)*spacing)/2}" y="${mY+18}" font-size="8.2" font-weight="800" text-anchor="middle">kWh MID</text>`);
+      afterMainY = mY + 28;
+    }
+  }
+
+  // 3. SPODNÉ SILOVÉ PREPOJENIE PRE REVERZ (PREKRÍŽENIE L1 <-> L3!) A HVIEZDU (SPOJENIE DO Δ STÝKAČA)!
+  if (it.kind === 'MOTOR_REV_SLAVE' && srcIdx >= 0 && poles.length >= 3) {
+    // REVERZNÝ STÝKAČ KM2: na spodku prehodí fázu L1 (index 0) na W1 (index 2) a L3 (index 2) na U1 (index 0), L2 ostáva V1 (index 1)!
+    const srcItem = sh.items[srcIdx];
+    const srcHasKm = srcItem.kind === 'CONTACTOR' || srcItem.subDevice === 'CONTACTOR';
+    const srcStartX = (110 + srcIdx * colW + colW / 2) - ((poles.length - 1) * spacing) / 2 + (srcHasKm ? 6 : -4);
+    const swapMap = [2, 1, 0]; // L1->L3, L2->L2, L3->L1 !
+    const retBaseY = 442;
+
+    poles.slice(0, 3).forEach((p, i) => {
+      const myPx = startX + i * spacing;
+      const targetPoleIdx = swapMap[i];
+      const dstPx = srcStartX + targetPoleIdx * spacing;
+      const stepY = retBaseY + i * 6;
+      const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
+      s.push(`<path d="M ${myPx} ${afterMainY} L ${myPx} ${stepY} L ${dstPx} ${stepY}" fill="none" stroke="${pCol}" stroke-width="1.35"/>`);
+      s.push(`<circle cx="${dstPx}" cy="${stepY}" r="2.7" fill="${pCol}"/>`);
+    });
+    s.push(`<text x="${startX + spacing}" y="434" font-size="7.2" font-weight="800" fill="#b45309" text-anchor="middle">Reverz L1↔L3</text>`);
+    return s.join('');
+  }
+
+  if (isStarY && myIdx > 0 && poles.length >= 3) {
+    // HVIEZDICOVÝ STÝKAČ KM-Y: spodok sa vracia zľava pod trojuholníkový stýkač KM-Δ na spoločné konce vinutia U2, V2, W2!
+    const prevMid = 110 + (myIdx - 1) * colW + colW / 2;
+    const prevStartX = prevMid - ((poles.length - 1) * spacing) / 2 + 6;
+    const retBaseY = 444;
+    for (let i = 0; i < 3; i++) {
+      const myPx = startX + i * spacing;
+      const dstPx = prevStartX + i * spacing;
+      const stepY = retBaseY + i * 6;
+      const pCol = i === 0 ? cols.COL_L1 : (i === 1 ? cols.COL_L2 : cols.COL_L3);
+      s.push(`<path d="M ${myPx} ${afterMainY} L ${myPx} ${stepY} L ${dstPx} ${stepY}" fill="none" stroke="${pCol}" stroke-width="1.35"/>`);
+      s.push(`<circle cx="${dstPx}" cy="${stepY}" r="2.7" fill="${pCol}"/>`);
+    }
+    return s.join('');
+  }
+
+  // Štandardný dojazd pólov dole na svorkovnicu (U1,V1,W1 / U2,V2,W2 / X..)
+  poles.forEach((p, idx) => {
+    const px = startX + idx * spacing;
+    const pCol = p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : (p === 'L3' ? cols.COL_L3 : cols.COL_N));
+    s.push(`<line x1="${px}" y1="${afterMainY}" x2="${px}" y2="480" stroke="${pCol}" stroke-width="1.35"/>`);
+    s.push(`<circle cx="${px}" cy="484" r="3" fill="#fff" stroke="${pCol}" stroke-width="1.2"/>`);
+  });
+
   if (hasNWire && !poles.includes('N')) {
-    const nx = rightEdge + 11;
+    const nx = rightEdge + 10;
     s.push(`<circle cx="${nx}" cy="${topBusMap.N}" r="2.8" fill="${cols.COL_N}"/>`);
     s.push(`<line x1="${nx}" y1="${topBusMap.N}" x2="${nx}" y2="480" stroke="${cols.COL_N}" stroke-width="1.3"/>`);
     s.push(`<circle cx="${nx}" cy="484" r="3" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.2"/>`);
   }
-  if (it.hasPE) {
-    const pex = rightEdge + (hasNWire && !poles.includes('N') ? 21 : 11);
+
+  const pex = rightEdge + (hasNWire && !poles.includes('N') ? 19 : 10);
+  if (it.hasPE && it.kind !== 'MOTOR_YD_DELTA') {
     s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.8" fill="${cols.COL_PE}"/>`);
     s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="480" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
     s.push(`<circle cx="${pex}" cy="484" r="3" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.2"/>`);
   }
 
-  if (it.subDevice || it.kind === 'METER' || it.kind === 'PSU_24V' || it.kind === 'CONTACTOR') {
-    const lbl = it.subDevice === 'METER' || it.kind === 'METER' ? 'kWh MID' : (it.subLabel || it.coil || 'KM A1/A2');
-    s.push(`<rect x="${xLeft+8}" y="390" width="${colW-16}" height="26" fill="#fff" stroke="#000" stroke-width="1.3"/>`);
-    s.push(`<text x="${xMid}" y="406" font-size="8" font-weight="800" text-anchor="middle">${escSvg(trunc(lbl, 16))}</text>`);
+  if (!it.loadSym) {
+    const termTxt = it.kind === 'MOTOR_YD_DELTA' ? 'U2,V2,W2' : it.term;
+    s.push(`<text x="${xMid}" y="504" font-size="8" font-weight="700" text-anchor="middle">${escSvg(termTxt)}</text>`);
+  } else {
+    s.push(drawBottomLoad3P(it, startX, spacing, poles, pex, it.hasPE));
   }
-  s.push(`<text x="${xMid}" y="504" font-size="8.2" font-weight="700" text-anchor="middle">${escSvg(it.term)}</text>`);
   return s.join('');
 }
 
