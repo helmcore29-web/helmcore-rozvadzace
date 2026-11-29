@@ -4871,237 +4871,346 @@ function esc(str) { return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,
 function escAttr(str) { return esc(str).replace(/'/g, '&#39;'); }
 function escSvg(str)  { return esc(str); }
 /* ============================================================================
-   10. DOPLNOK v2: DIGITÁLNA AJ FYZICKÁ PEČIATKA VŠADE (SPRIEVODNÝ LIST,
-       SCHÉMY ZAPOJENIA, PROTOKOL OTEPLENIA, KUSOVÁ SKÚŠKA AJ EÚ ZHODA)
+   10. DOPLNOK: AUTOMATICKÁ PEČIATKA ZO SÚBORU "pečiatka.png.jpg" (ROVNAKO AKO LOGO)
+       + SKENEROVÉ VYČISTENIE POZADIA PAPIERA + ČISTÉ UMIESTNENIE NA VŠETKÝCH LISTOCH
 ============================================================================ */
-function getStampConfig() {
-  try {
-    const raw = localStorage.getItem('hc_company_stamp_v1');
-    if (raw) return JSON.parse(raw);
-  } catch (_) {}
-  return { dataUrl: '', enabled: true, widthPx: 155 };
-}
+let STAMP_DATA_URL = '';
+let stampShowGlobal = localStorage.getItem('hc_stamp_enabled') !== '0';
 
-function saveStampConfig(cfg) {
-  localStorage.setItem('hc_company_stamp_v1', JSON.stringify(cfg));
-}
-
-(function initStampUploaderDom() {
-  window.addEventListener('DOMContentLoaded', () => {
-    if (document.getElementById('hcStampFileInput')) return;
-    const inp = document.createElement('input');
-    inp.type = 'file';
-    inp.id = 'hcStampFileInput';
-    inp.accept = 'image/*';
-    inp.style.display = 'none';
-    inp.onchange = handleStampFileUpload;
-    document.body.appendChild(inp);
-  });
-})();
-
-function triggerStampUpload() {
-  let inp = document.getElementById('hcStampFileInput');
-  if (!inp) {
-    inp = document.createElement('input');
-    inp.type = 'file';
-    inp.id = 'hcStampFileInput';
-    inp.accept = 'image/*';
-    inp.style.display = 'none';
-    inp.onchange = handleStampFileUpload;
-    document.body.appendChild(inp);
-  }
-  inp.value = '';
-  inp.click();
-}
-
-/* Nahrá fotku/obrázok pečiatky a automaticky odstráni biely papier na priehľadné PNG */
-function handleStampFileUpload(ev) {
-  const file = ev.target.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const img = new Image();
-    img.onload = () => {
-      const maxW = 550;
-      const scale = Math.min(1, maxW / img.width);
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, w, h);
-
-      const imgData = ctx.getImageData(0, 0, w, h);
-      const d = imgData.data;
-      for (let i = 0; i < d.length; i += 4) {
-        const lum = (d[i] + d[i + 1] + d[i + 2]) / 3;
-        if (lum > 240) {
-          d[i + 3] = 0;
-        } else if (lum > 210) {
-          const fade = Math.round(((240 - lum) / 30) * d[i + 3]);
-          d[i + 3] = Math.min(d[i + 3], fade);
-        }
-      }
-      ctx.putImageData(imgData, 0, 0);
-
-      const cfg = getStampConfig();
-      cfg.dataUrl = canvas.toDataURL('image/png');
-      cfg.enabled = true;
-      saveStampConfig(cfg);
-      renderCanvas();
-    };
-    img.src = reader.result;
-  };
-  reader.readAsDataURL(file);
-}
-
-function toggleStampEnabled(checked) {
-  const cfg = getStampConfig();
-  cfg.enabled = checked;
-  saveStampConfig(cfg);
-  renderCanvas();
-}
-
-function changeStampWidth(val) {
-  const cfg = getStampConfig();
-  cfg.widthPx = Number(val) || 155;
-  saveStampConfig(cfg);
-  renderCanvas();
-}
-
-function clearSavedStamp() {
-  if (!confirm('Odstrániť uloženú digitálnu pečiatku z prehliadača?')) return;
-  saveStampConfig({ dataUrl: '', enabled: false, widthPx: 155 });
-  renderCanvas();
-}
+try { localStorage.removeItem('hc_company_stamp_v1'); } catch (_) {}
 
 function isPublicQrMode() {
   return Boolean(new URLSearchParams(window.location.search).get('pas'));
 }
 
-function getStampOverlayHtml(rightPx = 10, bottomPx = 4, maxHeightPx = 70) {
-  if (isPublicQrMode()) return '';
-  const cfg = getStampConfig();
-  if (!cfg.enabled || !cfg.dataUrl) return '';
-  return `<img src="${cfg.dataUrl}" alt="Pečiatka" style="position:absolute;right:${rightPx}px;bottom:${bottomPx}px;width:${cfg.widthPx || 155}px;max-height:${maxHeightPx}px;object-fit:contain;pointer-events:none;z-index:3;" />`;
+/* Skenerový filter: odstráni sivý papier a tiene z fotky, zvýrazní atrament a oreže okraje */
+function cleanStampToTransparentInk(img) {
+  const maxDim = 700;
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const w = Math.max(1, Math.round(img.width * scale));
+  const h = Math.max(1, Math.round(img.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const totalPx = w * h;
+
+  let transparentCnt = 0;
+  for (let i = 3; i < d.length; i += 4) {
+    if (d[i] < 128) transparentCnt++;
+  }
+
+  if (transparentCnt < totalPx * 0.05) {
+    const cell = 20;
+    const gw = Math.ceil(w / cell);
+    const gh = Math.ceil(h / cell);
+    const gridR = new Float32Array(gw * gh);
+    const gridG = new Float32Array(gw * gh);
+    const gridB = new Float32Array(gw * gh);
+
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        const samples = [];
+        const y0 = gy * cell, y1 = Math.min(h, y0 + cell);
+        const x0 = gx * cell, x1 = Math.min(w, x0 + cell);
+        for (let y = y0; y < y1; y += 2) {
+          for (let x = x0; x < x1; x += 2) {
+            const idx = (y * w + x) * 4;
+            const lum = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+            samples.push({ lum, r: d[idx], g: d[idx + 1], b: d[idx + 2] });
+          }
+        }
+        samples.sort((a, b) => a.lum - b.lum);
+        const pick = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.82))] || { r: 220, g: 220, b: 220 };
+        const gi = gy * gw + gx;
+        gridR[gi] = Math.max(95, pick.r);
+        gridG[gi] = Math.max(95, pick.g);
+        gridB[gi] = Math.max(95, pick.b);
+      }
+    }
+
+    const smR = new Float32Array(gw * gh);
+    const smG = new Float32Array(gw * gh);
+    const smB = new Float32Array(gw * gh);
+    for (let gy = 0; gy < gh; gy++) {
+      for (let gx = 0; gx < gw; gx++) {
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const ny = gy + dy, nx = gx + dx;
+            if (ny >= 0 && ny < gh && nx >= 0 && nx < gw) {
+              const ni = ny * gw + nx;
+              sr += gridR[ni]; sg += gridG[ni]; sb += gridB[ni]; cnt++;
+            }
+          }
+        }
+        const gi = gy * gw + gx;
+        smR[gi] = sr / cnt; smG[gi] = sg / cnt; smB[gi] = sb / cnt;
+      }
+    }
+
+    for (let y = 0; y < h; y++) {
+      const gy = Math.min(gh - 1, Math.floor(y / cell));
+      for (let x = 0; x < w; x++) {
+        const gx = Math.min(gw - 1, Math.floor(x / cell));
+        const gi = gy * gw + gx;
+        const idx = (y * w + x) * 4;
+
+        const nr = Math.min(255, (d[idx] / smR[gi]) * 255);
+        const ng = Math.min(255, (d[idx + 1] / smG[gi]) * 255);
+        const nb = Math.min(255, (d[idx + 2] / smB[gi]) * 255);
+
+        const nlum = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+        const darkness = 255 - nlum;
+        const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+        const inkSignal = Math.max(darkness, chroma * 0.95 + darkness * 0.45);
+
+        if (inkSignal <= 34) {
+          d[idx + 3] = 0;
+        } else {
+          const t = Math.min(1, (inkSignal - 34) / 58);
+          d[idx + 3] = Math.round(Math.pow(t, 0.82) * 255);
+          d[idx]     = Math.round(nr * 0.70);
+          d[idx + 1] = Math.round(ng * 0.70);
+          d[idx + 2] = Math.round(Math.min(255, nb * (nb > nr + 10 ? 0.88 : 0.70)));
+        }
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  let minX = w, minY = h, maxX = 0, maxY = 0, found = false;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      if (d[(y * w + x) * 4 + 3] > 60) {
+        if (d[(y * w + x + 1) * 4 + 3] > 50 || d[((y + 1) * w + x) * 4 + 3] > 50) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+          found = true;
+        }
+      }
+    }
+  }
+
+  if (!found) return canvas.toDataURL('image/png');
+  const pad = 6;
+  const cx = Math.max(0, minX - pad);
+  const cy = Math.max(0, minY - pad);
+  const cw = Math.min(w - cx, (maxX - minX) + pad * 2);
+  const ch = Math.min(h - cy, (maxY - minY) + pad * 2);
+
+  const cropCanvas = document.createElement('canvas');
+  cropCanvas.width = cw;
+  cropCanvas.height = ch;
+  cropCanvas.getContext('2d').drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
+  return cropCanvas.toDataURL('image/png');
 }
 
-function buildStampControlsHtml() {
-  const cfg = getStampConfig();
-  return `
-    <span style="display:inline-flex;align-items:center;gap:5px;background:#1e293b;padding:3px 8px;border-radius:5px;border:1px solid #475569;">
-      <button class="btn" style="padding:3px 7px;font-size:11px;" onclick="triggerStampUpload()">🔏 ${cfg.dataUrl ? 'Zmeniť pečiatku' : 'Nahrať pečiatku/podpis'}</button>
-      ${cfg.dataUrl ? `
-        <label style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#86efac;cursor:pointer;">
-          <input type="checkbox" ${cfg.enabled ? 'checked' : ''} onchange="toggleStampEnabled(this.checked)" /> Pečiatka všade ZAP
-        </label>
-        <input type="range" min="100" max="230" value="${cfg.widthPx || 155}" title="Veľkosť pečiatky" style="width:65px;cursor:pointer;" oninput="changeStampWidth(this.value)" />
-        <button class="btn btn-danger" style="padding:2px 5px;font-size:10px;" title="Zmazať pečiatku" onclick="clearSavedStamp()">✕</button>
-      ` : `<span style="font-size:10.5px;color:#cbd5e1;">(alebo voľné miesto 24 mm na všetkých listoch)</span>`}
-    </span>
-  `;
+/* Automatické načítanie presného súboru "pečiatka.png.jpg" z GitHubu */
+(async function preloadStampFromRepo() {
+  const rawName = 'pečiatka.png.jpg';
+  const candidates = [
+    encodeURI(rawName.normalize('NFC')),
+    encodeURI(rawName.normalize('NFD')),
+    rawName,
+    'peciatka.png.jpg',
+    encodeURI('pečiatka.png'),
+    encodeURI('pečiatka.jpg'),
+    'peciatka.png',
+    'peciatka.jpg',
+    'peciatka.webp'
+  ];
+  for (const urlPath of candidates) {
+    try {
+      const res = await fetch(urlPath, { cache: 'no-cache' });
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      if (!blob.type.startsWith('image/')) continue;
+      const objUrl = URL.createObjectURL(blob);
+      await new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          STAMP_DATA_URL = cleanStampToTransparentInk(img);
+          URL.revokeObjectURL(objUrl);
+          resolve();
+        };
+        img.onerror = () => { URL.revokeObjectURL(objUrl); resolve(); };
+        img.src = objUrl;
+      });
+      if (STAMP_DATA_URL) {
+        if (document.getElementById('workspaceScreen')?.style.display === 'grid') renderCanvas();
+        break;
+      }
+    } catch (_) {}
+  }
+})();
+
+function toggleRepoStamp(checked) {
+  stampShowGlobal = checked;
+  localStorage.setItem('hc_stamp_enabled', checked ? '1' : '0');
+  renderCanvas();
 }
 
-function buildStandaloneStampBarHtml(docLabel) {
-  return `
-    <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:7px 12px;border-radius:6px;margin-bottom:8px;">
-      <span style="font-size:11.5px;font-weight:700;color:#bae6fd;">${docLabel}</span>
-      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        ${buildStampControlsHtml()}
-        <button class="btn btn-primary" onclick="window.print()">🖨️ Tlač tohto listu</button>
-      </div>
-    </div>
-  `;
+function renderStampImgTag(maxW = 165, maxH = 62) {
+  if (isPublicQrMode() || !stampShowGlobal || !STAMP_DATA_URL) {
+    return `<div style="height:${maxH}px;"></div>`;
+  }
+  return `<img src="${STAMP_DATA_URL}" alt="Pečiatka a podpis" style="display:block;margin:0 auto 2px auto;max-width:${maxW}px;max-height:${maxH}px;width:auto;height:auto;object-fit:contain;mix-blend-mode:multiply;" />`;
+}
+
+function buildStampStatusChipHtml() {
+  if (STAMP_DATA_URL) {
+    return `
+      <label style="display:inline-flex;align-items:center;gap:6px;background:#1e293b;padding:4px 9px;border-radius:5px;border:1px solid #22c55e;font-size:11px;color:#86efac;cursor:pointer;">
+        <input type="checkbox" ${stampShowGlobal ? 'checked' : ''} onchange="toggleRepoStamp(this.checked)" />
+        <strong>🔏 Pečiatka (pečiatka.png.jpg) ZAP</strong>
+      </label>
+    `;
+  }
+  return `<span style="font-size:10.5px;color:#fde047;background:#1e293b;padding:4px 9px;border-radius:5px;border:1px solid #475569;">⏳ Načítavam súbor <strong>pečiatka.png.jpg</strong>...</span>`;
 }
 
 function cleanSignerDisplay() {
   const pp = project?.passport || {};
-  const name = (pp.signerName || 'HelMcore s. r. o.').trim();
-  const role = (pp.signerRole || '').trim();
+  const name = (pp.signerName || 'Marián Hutník').trim();
+  const role = (pp.signerRole || 'Konateľ spoločnosti').trim();
   if (!role || name.toLowerCase().includes('konateľ')) return name;
   return `${name} (${role})`;
 }
 
-/* 1. SPRIEVODNÝ LIST (List 01): horná lišta pečiatky + zväčšené podpisové bunky + pečiatka pri Vyhotovil aj Kusovej skúške */
+/* 1. SPRIEVODNÝ LIST (List 01) */
 const _origBuildCoverForStamp = buildCoverPageHtml;
 buildCoverPageHtml = function(totalPages) {
   let html = _origBuildCoverForStamp(totalPages);
   html = html.replace(
-    '<div class="cover-inner">\n        <div>',
-    `<div class="cover-inner">\n        <div>\n          ${buildStandaloneStampBarHtml('📋 Sprievodný technický list — pečiatka sa automaticky prenáša na všetky listy')}`
-  );
-  html = html.replace(
     /<td style="width:34%;height:58px;vertical-align:top;">([\s\S]*?)<\/td>\s*<td style="width:33%;vertical-align:top;">([\s\S]*?)<\/td>\s*<td style="width:33%;vertical-align:top;">([\s\S]*?)<\/td>/,
-    `<td style="width:34%;height:82px;vertical-align:top;position:relative;">${getStampOverlayHtml(6, 3, 66)}<div style="position:relative;z-index:1;">$1</div></td>
-     <td style="width:33%;height:82px;vertical-align:top;position:relative;">${getStampOverlayHtml(6, 3, 66)}<div style="position:relative;z-index:1;">$2</div></td>
-     <td style="width:33%;height:82px;vertical-align:top;">$3</td>`
+    `<td style="width:34%;height:96px;vertical-align:top;padding:5px 7px;">
+       $1
+       <div style="margin-top:4px;text-align:center;">
+         ${renderStampImgTag(155, 54)}
+         <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Pečiatka a podpis výrobcu</div>
+       </div>
+     </td>
+     <td style="width:33%;height:96px;vertical-align:top;padding:5px 7px;">
+       <div style="font-size:10px;color:#475569;">Kusová skúška (STN EN 61439): <strong style="color:#15803d;">✔ VYHOVEL</strong></div>
+       <div style="margin-top:6px;text-align:center;">
+         ${renderStampImgTag(155, 54)}
+         <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Podpis a pečiatka (§ 23)</div>
+       </div>
+     </td>
+     <td style="width:33%;height:96px;vertical-align:top;padding:5px 7px;">
+       $3
+       <div style="margin-top:4px;text-align:center;">
+         <div style="height:54px;"></div>
+         <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Pečiatka a podpis revízneho technika (§ 24)</div>
+       </div>
+     </td>`
   );
   return html;
 };
 
-/* 2. SCHÉMY ZAPOJENIA (1-PÓL aj 3-PÓL): vloženie vektorového obrázka pečiatky priamo do rohovej pečiatky SVG (mimo QR pasu!) */
+/* 2. SCHÉMY ZAPOJENIA (rohová pečiatka SVG) */
 const _origBuildSvgForStamp = buildSchematicSvg;
 buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
   let svg = _origBuildSvgForStamp(sheet, sheetIdx, totalPages);
-  if (!isPublicQrMode()) {
-    const cfg = getStampConfig();
-    if (cfg.enabled && cfg.dataUrl) {
-      const wSvg = Math.min(148, Math.max(95, Math.round((cfg.widthPx || 155) * 0.82)));
-      const xSvg = 384 - wSvg;
-      // Umiestnenie v pravej časti poľa "Zhotoviteľ / Projektant" rohovej pečiatky (y = 654..704)
-      const svgStampTag = `<image href="${cfg.dataUrl}" x="${xSvg}" y="653" width="${wSvg}" height="52" preserveAspectRatio="xMidYMid meet" opacity="0.95"/>`;
-      svg = svg.replace('</svg>', `${svgStampTag}</svg>`);
-    }
+  if (!isPublicQrMode() && stampShowGlobal && STAMP_DATA_URL) {
+    svg = svg.replace(
+      /<text x="94" y="690" font-size="12\.5" font-weight="800">([\s\S]*?)<\/text>/,
+      `<text x="94" y="690" font-size="11" font-weight="800">${escSvg(trunc(project.meta.author, 24))}</text>`
+    );
+    const svgStamp = `<image href="${STAMP_DATA_URL}" x="256" y="652" width="128" height="52" preserveAspectRatio="xMidYMid meet" style="mix-blend-mode:multiply;"/>`;
+    svg = svg.replace('</svg>', `${svgStamp}</svg>`);
   }
   return svg;
 };
 
-/* 3. PROTOKOL O OVERENÍ OTEPLENIA: horná lišta pečiatky + 76 px podpisové pole s pečiatkou */
+/* 3. PROTOKOL O OVERENÍ OTEPLENIA */
 const _origBuildThermalForStamp = buildThermalDocHtml;
 buildThermalDocHtml = function(pageNum, totalPages) {
   let html = _origBuildThermalForStamp(pageNum, totalPages);
   html = html.replace(
-    '<div class="cover-inner">\n        <div>',
-    `<div class="cover-inner">\n        <div>\n          ${buildStandaloneStampBarHtml('🔥 Protokol o overení oteplenia (STN EN 61439-1, čl. 10.10)')}`
-  );
-  html = html.replace(
     /<td><strong>Vypracoval:<\/strong>([\s\S]*?)<\/td>/,
-    `<td style="height:76px;vertical-align:bottom;position:relative;width:52%;">${getStampOverlayHtml(12, 4, 68)}<div style="position:relative;z-index:1;"><strong>Vypracoval:</strong>$1 &nbsp;|&nbsp; Pečiatka a podpis: .........................</div></td>`
+    `<td style="padding:6px 10px;width:56%;">
+       <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
+         <div style="font-size:10.5px;"><strong>Vypracoval:</strong>$1</div>
+         <div style="width:175px;text-align:center;">
+           ${renderStampImgTag(165, 58)}
+           <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Pečiatka a podpis zhotoviteľa</div>
+         </div>
+       </div>
+     </td>`
   );
   return html;
 };
 
-/* 4. KUSOVÁ SKÚŠKA (1–9): ovládanie pečiatky + 76 px podpisové polia v bodoch 8 a 9 */
+/* 4. KUSOVÁ SKÚŠKA (1–9) */
 const _origBuildRoutineForStamp = buildRoutineTestDocHtml;
 buildRoutineTestDocHtml = function(startPageNum, totalPages) {
   let html = _origBuildRoutineForStamp(startPageNum, totalPages);
   html = html.replace(
     '<button class="btn btn-primary" onclick="printRoutineElaboratA4()">',
-    buildStampControlsHtml() + '<button class="btn btn-primary" onclick="printRoutineElaboratA4()">'
+    buildStampStatusChipHtml() + '<button class="btn btn-primary" onclick="printRoutineElaboratA4()">'
   );
   html = html.replace(
     /<tr><th>Dátum a podpis výrobcu<\/th><td style="height:34px;vertical-align:bottom;">([\s\S]*?)<\/td><\/tr>/,
-    `<tr><th>Dátum a podpis výrobcu</th><td style="height:76px;vertical-align:bottom;position:relative;">${getStampOverlayHtml(12, 4, 68)}<div style="position:relative;z-index:1;">$1</div></td></tr>`
+    `<tr>
+       <th>Dátum a podpis výrobcu</th>
+       <td style="padding:5px 8px;">
+         <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px;">
+           <div style="font-size:9.8px;">V Košiciach, dňa:<br/><strong>${esc(project.meta.date || new Date().toLocaleDateString('sk-SK'))}</strong></div>
+           <div style="width:180px;text-align:center;">
+             ${renderStampImgTag(168, 60)}
+             <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Pečiatka a podpis výrobcu</div>
+           </div>
+         </div>
+       </td>
+     </tr>`
   );
   html = html.replace(
     /<tr><th>Podpis pri prevzatí<\/th><td style="height:34px;vertical-align:bottom;">([\s\S]*?)<\/td><\/tr>/,
-    `<tr><th>Podpis pri prevzatí</th><td style="height:76px;vertical-align:bottom;">$1</td></tr>`
+    `<tr>
+       <th>Podpis pri prevzatí</th>
+       <td style="padding:5px 8px;">
+         <div style="height:60px;"></div>
+         <div style="font-size:8.8px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;text-align:center;">Podpis zástupcu objednávateľa pri prevzatí rozvádzača</div>
+       </td>
+     </tr>`
   );
   return html;
 };
 
-/* 5. EÚ VYHLÁSENIE O ZHODE & VÝROBNÝ ŠTÍTOK: ovládanie pečiatky + 76 px podpisové pole bez zdvojeného textu */
+/* 5. EÚ VYHLÁSENIE O ZHODE */
 const _origBuildEuForStamp = buildEuDeclarationAndLabelHtml;
 buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
   let html = _origBuildEuForStamp(pageNum, totalPages);
   html = html.replace(
     '<button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">',
-    buildStampControlsHtml() + '<button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">'
+    buildStampStatusChipHtml() + '<button class="btn btn-success" onclick="publishQrPassportToSupabase(false)">'
   );
   html = html.replace(
     /<td style="width:48%;">Miesto a dátum vydania:([\s\S]*?)<\/td>\s*<td style="width:52%;">([\s\S]*?)<\/td>/,
-    `<td style="width:42%;height:76px;vertical-align:bottom;">Miesto a dátum vydania:$1</td><td style="width:58%;height:76px;vertical-align:bottom;position:relative;">${getStampOverlayHtml(12, 4, 68)}<div style="position:relative;z-index:1;">Za <strong>HelMcore s. r. o.</strong>: <strong>${esc(cleanSignerDisplay())}</strong> &nbsp;|&nbsp; Pečiatka a podpis: ...........................</div></td>`
+    `<td style="width:38%;vertical-align:bottom;padding:8px;">
+       Miesto a dátum vydania:<br/><strong>Košice, dňa ${esc(project.meta.date || new Date().toLocaleDateString('sk-SK'))}</strong>
+     </td>
+     <td style="width:62%;padding:6px 10px;">
+       <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
+         <div style="font-size:10px;">
+           Za výrobcu <strong>HelMcore s. r. o.</strong>:<br/>
+           <strong>${esc(cleanSignerDisplay())}</strong>
+         </div>
+         <div style="width:185px;text-align:center;">
+           ${renderStampImgTag(170, 62)}
+           <div style="font-size:8.5px;color:#475569;border-top:1px dotted #64748b;padding-top:2px;">Pečiatka a podpis výrobcu</div>
+         </div>
+       </div>
+     </td>`
   );
   return html;
 };
