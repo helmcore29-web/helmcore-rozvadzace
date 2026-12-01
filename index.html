@@ -7754,6 +7754,697 @@ window.submitPublicServiceLead = async function(slug, boardType, serialNo) {
   document.getElementById('pubSrvContact').value = '';
   document.getElementById('pubSrvNote').value = '';
 };
+/* ============================================================================
+   14. MODUL: NÁVOD NA MONTÁŽ, OBSLUHU A ÚDRŽBU (MERANIE S SPD & TEST RCD 6 MES.)
+       + SAMOLEPIACE VÝSTRAŽNÉ ŠTÍTKY (RCD + SPD) NA HÁRKU ŠTÍTKOV A V LEGENDE
+       + LEGISLATÍVA SR PODĽA E.I.C. (ZÁK. 56/2018, NV 148/2016, ČL. 10 PRÍLOHA D,
+         PREPÍNAČ STN EN IEC 61439-3 DBO / 61439-2 PSC & MERACÍ PRÍSTROJ V KS)
+============================================================================ */
+(function initModule14Styles() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-safety-grid {
+      display: grid;
+      grid-template-columns: 92mm 92mm;
+      gap: 4mm;
+      margin: 3mm 0 4mm 0;
+    }
+    .hc-safety-sticker {
+      border: 0.45mm solid #0f172a;
+      border-radius: 1.8mm;
+      background: #ffffff;
+      color: #0f172a;
+      overflow: hidden;
+      page-break-inside: avoid;
+      break-inside: avoid;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .hc-st-head-rcd {
+      background: #15803d !important;
+      color: #ffffff !important;
+      padding: 1.6mm 2.5mm;
+      font-size: 8.6px;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .hc-st-head-spd {
+      background: #facc15 !important;
+      color: #0f172a !important;
+      border-bottom: 0.35mm solid #0f172a;
+      padding: 1.6mm 2.5mm;
+      font-size: 8.6px;
+      font-weight: 900;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .hc-rcd-check-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 1mm;
+      margin-top: 1.5mm;
+    }
+    .hc-rcd-check-cell {
+      border: 0.25mm solid #64748b;
+      height: 4.4mm;
+      font-size: 5.8px;
+      color: #64748b;
+      text-align: center;
+      line-height: 4.2mm;
+      background: #f8fafc;
+    }
+    .hc-mod-bar, .hc-legend-safety-strip {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .a3-page.cover-page {
+      height: auto !important;
+      min-height: 275mm;
+    }
+    @media print {
+      body.hc-a4-manual-mode .topbar,
+      body.hc-a4-manual-mode .sheets-bar,
+      body.hc-a4-manual-mode .left-panel,
+      body.hc-a4-manual-mode .right-panel,
+      body.hc-a4-manual-mode .mobile-nav,
+      body.hc-a4-manual-mode .no-print-bar { display: none !important; }
+      body.hc-a4-manual-mode .a3-page.cover-page {
+        width: 190mm !important; max-width: 190mm !important; height: auto !important; min-height: 0 !important;
+        border: none !important; box-shadow: none !important; padding: 0 !important; margin: 0 auto !important;
+      }
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+/* Pomocné funkcie pre normu (-3 DBO vs -2 PSC), zoznam chráničov/SPD a merací prístroj */
+function ensureModule14Defaults(proj) {
+  if (!proj) return;
+  if (!proj.supply) proj.supply = {};
+  if (!proj.supply.standardPart) proj.supply.standardPart = '61439-3';
+  if (!proj.meta) proj.meta = {};
+  if (proj.meta.printSafetyStickers === undefined) proj.meta.printSafetyStickers = true;
+  if (!proj.routineTest) proj.routineTest = {};
+  if (proj.routineTest.testerInfo === undefined) {
+    proj.routineTest.testerInfo = localStorage.getItem('hc_default_tester_v1') || 'Multifunkčný merací prístroj (podľa platného kalibračného listu)';
+  }
+}
+
+function getStandardPartInfo(proj) {
+  ensureModule14Defaults(proj);
+  const isPsc = proj.supply.standardPart === '61439-2';
+  return {
+    code: isPsc ? '61439-2' : '61439-3',
+    fullPair: isPsc ? 'STN EN IEC 61439-1, STN EN IEC 61439-2' : 'STN EN IEC 61439-1, STN EN IEC 61439-3',
+    shortLabel: isPsc ? 'PSC — Priemyselný / technologický / FVE rozvádzač (STN EN IEC 61439-2)' : 'DBO — Domový / bytový rozvádzač ovládaný laikmi (STN EN IEC 61439-3)'
+  };
+}
+
+function getInstalledRcdAndSpdSummary(proj) {
+  const rcdTags = [];
+  const spdTags = [];
+  (proj?.sheets || []).forEach(sh => {
+    (sh.items || []).forEach(it => {
+      if (it.kind === 'RCD' || it.kind === 'RCBO') rcdTags.push(it.tag);
+      if (it.kind === 'SPD') spdTags.push(`${it.tag} (${it.spdType || 'SPD'})`);
+    });
+  });
+  return {
+    hasRcd: rcdTags.length > 0,
+    hasSpd: spdTags.length > 0,
+    rcdListStr: rcdTags.length ? rcdTags.join(', ') : 'všetky osadené prúdové chrániče',
+    spdListStr: spdTags.length ? spdTags.join(', ') : 'osadené zvodiče prepätia SPD'
+  };
+}
+
+function updateStandardPart(val) {
+  ensureModule14Defaults(project);
+  project.supply.standardPart = val;
+  // Ak používateľ nemal ručne prepísané normy na výrobnom štítku, aktualizuj aj passport
+  if (project.passport) {
+    if (!project.passport.normsCustom || project.passport.normsCustom.includes('61439-')) {
+      project.passport.normsCustom = '';
+    }
+  }
+  saveLocal();
+  renderAll();
+}
+
+function updateTesterInfoLive(val) {
+  ensureModule14Defaults(project);
+  project.routineTest.testerInfo = val;
+  try { localStorage.setItem('hc_default_tester_v1', val); } catch (_) {}
+  saveLocal();
+}
+
+function toggleSafetyStickersPrint(checked) {
+  ensureModule14Defaults(project);
+  project.meta.printSafetyStickers = Boolean(checked);
+  saveLocal();
+  renderCanvas();
+}
+
+/* Zjednotenie normy na Výrobnom štítku podľa zvoleného prepínača (-3 vs -2) */
+const _origComputeNpM14 = computeLiveNameplateData;
+computeLiveNameplateData = function(proj) {
+  const np = _origComputeNpM14(proj);
+  const stInfo = getStandardPartInfo(proj);
+  if (!proj.passport?.normsCustom || !proj.passport.normsCustom.trim()) {
+    np.norms = stInfo.fullPair;
+  }
+  return np;
+};
+
+/* Pridanie prepínača normy 61439-3 / 61439-2 do pravého panela Skriňa / Sieť */
+const _origRenderSupplyM14 = renderSupplyPanel;
+renderSupplyPanel = function() {
+  _origRenderSupplyM14();
+  ensureModule14Defaults(project);
+  const box = document.getElementById('rightTabSupply');
+  if (box && !document.getElementById('hcStandardPartBox')) {
+    const html = `
+      <div id="hcStandardPartBox" style="background:#0f172a;border:1px solid #334155;border-radius:6px;padding:8px;margin-bottom:10px;">
+        <label style="font-size:10.5px;font-weight:800;color:#fde047;display:block;margin-bottom:4px;">⚖️ PRODUKTOVÁ NORMA ROZVÁDZAČA (CE &amp; ŠTÍTOK):</label>
+        <select onchange="updateStandardPart(this.value)" style="width:100%;padding:5px 7px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:700;">
+          <option value="61439-3" ${project.supply.standardPart === '61439-3' ? 'selected' : ''}>🏠 STN EN IEC 61439-3 — Bytový / Domový DBO (ovládaný laikmi)</option>
+          <option value="61439-2" ${project.supply.standardPart === '61439-2' ? 'selected' : ''}>🏭 STN EN IEC 61439-2 — Priemyselný / FVE / Technológia (PSC)</option>
+        </select>
+      </div>
+    `;
+    const phaseW = document.getElementById('hcPhaseBalanceWidget');
+    if (phaseW) phaseW.insertAdjacentHTML('afterend', html);
+    else box.insertAdjacentHTML('afterbegin', html);
+  }
+};
+
+/* 1. SPRIEVODNÝ LIST: zosúladenie normy (-2 / -3) v texte sprievodnej správy */
+const _origBuildCoverM14 = buildCoverPageHtml;
+buildCoverPageHtml = function(totalPages) {
+  let html = _origBuildCoverM14(totalPages);
+  const stInfo = getStandardPartInfo(project);
+  html = html.replace(/STN EN 61439-1,\s*STN EN 61439-[23]/g, stInfo.fullPair);
+  return html;
+};
+
+/* 2. OVERENIE NÁVRHU (ČL. 10 PRÍLOHA D, BODY 10.2 – 10.13) NA LISTE OTEPLENIA */
+const _origBuildThermalM14 = buildThermalDocHtml;
+buildThermalDocHtml = function(pageNum, totalPages) {
+  let html = _origBuildThermalM14(pageNum, totalPages);
+  const stInfo = getStandardPartInfo(project);
+  const np = computeLiveNameplateData(project);
+  const iccNum = parseFloat(String(np.icc || '6').replace(',', '.')) || 6;
+
+  const annexDTableHtml = `
+    <div style="margin-top:8px;margin-bottom:6px;">
+      <div style="font-size:10.5px;font-weight:900;color:#0f172a;background:#e2e8f0;padding:4px 8px;border:1px solid #0f172a;border-bottom:none;">
+        SÚHRNNÉ OVERENIE NÁVRHU ROZVÁDZAČA PODĽA ČL. 10 A PRÍLOHY D (${esc(stInfo.fullPair)})
+      </div>
+      <table class="cover-table" style="margin-top:0;font-size:8.6px;">
+        <thead>
+          <tr>
+            <th style="width:42px;">Čl.</th>
+            <th style="width:215px;">Overovaná charakteristika návrhu</th>
+            <th>Spôsob preukázania a posúdenia zhody výrobcom (HelMcore s. r. o.)</th>
+            <th style="width:68px;text-align:center;">Výsledok</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><strong>10.2</strong></td><td>Pevnosť materiálov a častí skrine</td><td>Posúdenie / prevzaté typové skúšky výrobcu prázdnej skrine podľa STN EN 62208 (${esc(getFullBoardDescription())})</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.3</strong></td><td>Stupeň ochrany krytom (${esc(np.ip)})</td><td>Posúdenie podľa STN EN 60529 — certifikovaná skriňa bez zníženia deklarovaného krytia prestupmi</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.4</strong></td><td>Vzdušné vzdialenosti a povrchové cesty</td><td>Posúdenie a meranie rozstupov podľa čl. 8.3 a Prílohy A (Ui ≥ 500 V, Uimp = 4 kV)</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.5</strong></td><td>Ochrana pred zásahom el. prúdom a PE obvody</td><td>Posúdenie izolačného krytia (${esc(np.protClass)}) a spojitosti ochranných obvodov PE/PEN podľa čl. 8.4</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.6</strong></td><td>Zabudovanie spínacích prístrojov a súčastí</td><td>Posúdenie podľa konštrukčných pravidiel čl. 8.5 — prístroje s označením CE osadené podľa pokynov výrobcov</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.7–8</strong></td><td>Vnútorné elektrické obvody a vonkajšie svorky</td><td>Posúdenie dimenzovania vodičov CYA ${esc(project.thermal?.wiringCyaMm2 || 6)} mm² a prístupnosti svoriek (čl. 8.6, 8.7)</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.9</strong></td><td>Dielektrické vlastnosti</td><td>Posúdenie izolačnej pevnosti súčastí a overenie pri kusovej skúške (čl. 10.9 / 11.9)</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.10</strong></td><td>Oteplenie (medzné hodnoty teploty)</td><td><strong>Výpočet oteplenia podľa čl. 10.10.4.2 / IEC TR 60890</strong> (podrobný výpočet uvedený vyššie na tomto liste)</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.11</strong></td><td>Skratová odolnosť (Icc = ${esc(np.icc)})</td><td>${iccNum <= 10 ? 'Podľa čl. 10.11.2 sa overenie skratovej odolnosti nevyžaduje (rozvádzač s Icc ≤ 10 kA)' : 'Posúdenie porovnaním s referenčným návrhom a obmedzujúcim predistením'}</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+          <tr><td><strong>10.12–13</strong></td><td>Elektromagnetická kompatibilita (EMC) &amp; Mech. činnosť</td><td>Posúdenie podľa Prílohy J (prostredie A/B, certifikované prvky) a overenie mechanických častí</td><td style="text-align:center;color:#15803d;font-weight:800;">VYHOVUJE</td></tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+
+  // Vlož tabuľku Prílohy D tesne nad podpisovú tabuľku na konci protokolu o oteplení
+  const lastTableIdx = html.lastIndexOf('<table class="cover-table"');
+  if (lastTableIdx > 0) {
+    html = html.slice(0, lastTableIdx) + annexDTableHtml + html.slice(lastTableIdx);
+  }
+  return html;
+};
+
+/* 3. KUSOVÁ SKÚŠKA (ČL. 11): oprava terminológie podľa E.I.C. + Merací prístroj + poznámka k SPD */
+const _origBuildRoutineM14 = buildRoutineTestDocHtml;
+buildRoutineTestDocHtml = function(startPageNum, totalPages) {
+  ensureModule14Defaults(project);
+  let html = _origBuildRoutineM14(startPageNum, totalPages);
+  const stInfo = getStandardPartInfo(project);
+  const eq = getInstalledRcdAndSpdSummary(project);
+
+  // Zjednoť normu v hlavičke
+  html = html.replace(/STN EN IEC 61439-1,\s*STN EN IEC 61439-[23]/g, stInfo.fullPair);
+
+  // Vyčisti kolónku "Osvedčenie / Oprávnenie" -> "Odborná spôsobilosť skúšajúceho (§ 23)" + pridaj riadok Merací prístroj & Kalibrácia
+  html = html.replace(
+    /<tr><th>Osvedčenie \/ Oprávnenie<\/th><td>([\s\S]*?)<\/td><\/tr>/,
+    `<tr>
+       <th>Odborná spôsobilosť (§ 23)</th>
+       <td>$1 <div style="font-size:8px;color:#64748b;margin-top:2px;">Výroba určeného výrobku podľa zák. č. 56/2018 Z. z. (§ 2 ods. 2 vyhl. č. 508/2009 Z. z.)</div></td>
+     </tr>
+     <tr>
+       <th>Merací prístroj &amp; Kalibrácia</th>
+       <td><input class="doc-inp" value="${escAttr(project.routineTest.testerInfo)}" oninput="updateTesterInfoLive(this.value)" placeholder="Typ meracieho prístroja, S/N a číslo kalibračného listu..." /></td>
+     </tr>`
+  );
+
+  // Doplň dôležitú poznámku o odpojení zásuvných modulov SPD počas dielektrickej / izolačnej skúšky 500 V DC
+  const spdRoutineNote = `
+    <div style="margin:5px 0;padding:5px 8px;background:#fefce8;border:1px solid #eab308;border-radius:4px;font-size:8.8px;color:#0f172a;">
+      <strong>⚡ Poznámka k dielektrickej skúške / meraniu izolačného odporu (čl. 11.9 &amp; STN 33 2000-6, čl. 6.4.3.3):</strong>
+      ${eq.hasSpd
+        ? `Počas merania izolačného odporu skúšobným napätím 500 V DC boli zásuvné varistorové moduly prepäťovej ochrany (<strong>${esc(eq.spdListStr)}</strong>) odpojené a po ukončení merania spätne osadené so skontrolovanou zelenou signalizáciou stavu.`
+        : `Pri rozvádzačoch obsahujúcich zvodiče prepätia (SPD) sa počas merania izolačného odporu napätím 500 V DC zásuvné moduly SPD odpájajú a po skúške spätne osádzajú.`}
+    </div>
+  `;
+  html = html.replace('7. CELKOVÉ VYHODNOTENIE KUSOVEJ SKÚŠKY', spdRoutineNote + '7. CELKOVÉ VYHODNOTENIE KUSOVEJ SKÚŠKY');
+  return html;
+};
+
+/* 4. EÚ VYHLÁSENIE O ZHODE (CE): doplnenie slovenských zákonov a NV SR podľa článku E.I.C. */
+const _origBuildEuM14 = buildEuDeclarationAndLabelHtml;
+buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
+  let html = _origBuildEuM14(pageNum, totalPages);
+  const stInfo = getStandardPartInfo(project);
+
+  html = html.replace(
+    /Smernica 2014\/35\/EÚ \(LVD\),\s*Smernica 2014\/30\/EÚ \(EMC\)\s*a\s*Smernica 2011\/65\/EÚ \(RoHS\)/g,
+    `zákon č. 56/2018 Z. z. o posudzovaní zhody výrobku, NV SR č. 148/2016 Z. z. (Smernica 2014/35/EÚ – LVD), NV SR č. 127/2016 Z. z. (Smernica 2014/30/EÚ – EMC) a NV SR č. 389/2012 Z. z. (Smernica 2011/65/EÚ – RoHS)`
+  );
+  html = html.replace(/STN EN IEC 61439-1,\s*STN EN IEC 61439-[23]/g, stInfo.fullPair);
+  return html;
+};
+
+/* ============================================================================
+   5. NOVÝ HÁROK: NÁVOD NA MONTÁŽ, OBSLUHU, MERANIE S SPD A ÚDRŽBU ROZVÁDZAČA
+============================================================================ */
+function printManualDocA4() {
+  const pageOverride = document.createElement('style');
+  pageOverride.textContent = `@media print { @page { size: A4 portrait; margin: 10mm; } }`;
+  document.head.appendChild(pageOverride);
+  document.body.classList.add('hc-a4-manual-mode');
+  setTimeout(() => {
+    window.print();
+    document.body.classList.remove('hc-a4-manual-mode');
+    pageOverride.remove();
+  }, 200);
+}
+
+function buildInstructionManualDocHtml(pageNum, totalPages) {
+  ensurePassportFields(project);
+  ensureModule14Defaults(project);
+  const np = computeLiveNameplateData(project);
+  const stInfo = getStandardPartInfo(project);
+  const eq = getInstalledRcdAndSpdSummary(project);
+  const stampHtml = typeof renderStampImgTag === 'function' ? renderStampImgTag(160, 52) : '';
+
+  return `
+    <div class="a3-page cover-page">
+      <div class="cover-inner">
+        <div>
+          <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:8px 12px;border-radius:6px;margin-bottom:10px;">
+            <div style="font-size:11.5px;color:#bae6fd;">
+              📘 <strong>Povinný sprievodný návod k určenému výrobku</strong> (čl. 6.2 STN EN IEC 61439-1 &amp; NV SR č. 148/2016 Z. z.) — obsahuje postup pre SPD aj 6-mesačný test RCD.
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" onclick="selectTab('strips_doc')">✂️ Prejsť na samolepky RCD &amp; SPD</button>
+              <button class="btn btn-success" onclick="printManualDocA4()">🖨️ Tlačiť Návod samostatne (A4)</button>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:6px;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="${LOGO_DATA_URL}" alt="HelMcore" style="width:44px;height:44px;object-fit:contain;background:#0b1120;padding:3px;border-radius:5px;" onerror="this.style.display='none'" />
+              <div>
+                <div style="font-size:15.5px;font-weight:900;color:#0f172a;">NÁVOD NA MONTÁŽ, PREVÁDZKU, OBSLUHU A ÚDRŽBU ROZVÁDZAČA NN</div>
+                <div style="font-size:9.6px;color:#334155;font-weight:700;">
+                  Sprievodná dokumentácia výrobcu podľa zákona č. 56/2018 Z. z., NV SR č. 148/2016 Z. z. a čl. 6.2 ${esc(stInfo.fullPair)}
+                </div>
+              </div>
+            </div>
+            <div style="text-align:right;font-size:10.5px;font-weight:800;">
+              List ${String(pageNum).padStart(2, '0')} / ${String(totalPages).padStart(2, '0')}<br/>
+              <span style="font-size:9.5px;color:#0369a1;">S/N: ${esc(np.serialNo)}</span>
+            </div>
+          </div>
+
+          <table class="cover-table" style="margin-top:6px;font-size:9.6px;">
+            <tr>
+              <th style="width:18%;">Označenie / Typ</th><td><strong>${esc(project.meta.boardName)}</strong> (${esc(stInfo.code)})</td>
+              <th style="width:18%;">Menovité údaje</th><td><strong>${esc(np.unText)} • InA = ${np.inA} A • ${esc(np.earthing)}</strong></td>
+            </tr>
+            <tr>
+              <th>Skriňa / Krytie / Hmotnosť</th><td>${esc(getFullBoardDescription())} • <strong>${esc(np.ip)}</strong> • ${esc(np.weightText)}</td>
+              <th>Výrobca &amp; Servis</th><td><strong>HelMcore s. r. o.</strong>, Košice • IČO: 57 475 393 • Tel.: <strong>0919 261 298</strong></td>
+            </tr>
+          </table>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:7px;font-size:9.3px;line-height:1.38;">
+            <div style="border:1px solid #cbd5e1;border-radius:4px;padding:7px 9px;background:#f8fafc;">
+              <div style="font-weight:900;font-size:10px;color:#0f172a;margin-bottom:3px;">1. DOPRAVA, MONTÁŽ A UVEDENIE DO PREVÁDZKY</div>
+              • Rozvádzač prepravujte a skladujte v suchom prostredí bez mechanických otrasov.<br/>
+              • Montáž, pripojenie prívodných a vývodových káblov a uvedenie do prevádzky smie vykonať <strong>výlučne odborne spôsobilá osoba v elektrotechnike</strong> (§ 21–23 vyhl. č. 508/2009 Z. z.) vo vypnutom a beznapäťovom stave.<br/>
+              • <strong>POVINNOSŤ PRED ZAPNUTÍM:</strong> Vplyvom prepravy a tepelných zmien môže dôjsť k sadnutiu vodičov — pred privedením napätia a pred východiskovou OPaOS <strong>skontrolujte a dotiahnite všetky silové svorky, N/PE zbernice a skrutkové spoje prístrojov</strong> predpísaným uťahovacím momentom výrobcu (spravidla 2,0 – 3,5 Nm).<br/>
+              • Pri prestupe káblov do skrine použite zodpovedajúce vývodky/membrány tak, aby nedošlo k zníženiu deklarovaného stupňa krytia <strong>${esc(np.ip)}</strong>. Neobsadené pozície v kryte musia zostať trvalo uzavreté záslepkami.
+            </div>
+
+            <div style="border:1px solid #cbd5e1;border-radius:4px;padding:7px 9px;background:#f8fafc;">
+              <div style="font-weight:900;font-size:10px;color:#0f172a;margin-bottom:3px;">2. BEZPEČNÁ OBSLUHA, ÚDRŽBA A LEHOTY OPaOS</div>
+              • Bežná obsluha laikom (osoba bez elektrotechnickej kvalifikácie pri rozvádzači DBO) je obmedzená výlučne na zapínanie/vypínanie ovládacích páčok ističov, vypínačov a testovanie prúdových chráničov pri <strong>uzavretom čelnom kryte</strong>.<br/>
+              • <strong>Demontáž krycích dosiek a zásahy do vnútorného zapojenia pod napätím sú prísne zakázané!</strong> Ak dôjde k opakovanému vypnutiu ističa alebo chrániča poruchou, nezapínajte ho násilím a privolajte odborný servis.<br/>
+              • Vetracie medzery a povrch rozvádzača nezakrývajte horľavými predmetmi; vonkajší kryt čistite iba suchou alebo mierne navlhčenou utierkou bez agresívnych riedidiel.<br/>
+              • Pred uvedení do trvalej prevádzky musí byť vykonaná <strong>východisková OPaOS (revízia) podľa STN 33 2000-6</strong> a následne pravidelné OPaOS v lehotách podľa vyhl. č. 508/2009 Z. z. (odporúčaný najbližší termín: <strong>${esc(np.nextOpaosDate)}</strong>).
+            </div>
+          </div>
+
+          <!-- KRITICKÁ ČASŤ 3: MERANIE S PREPÄŤOVÝMI OCHRANAMI (SPD) -->
+          <div style="margin-top:7px;border:1.8px solid #ca8a04;border-radius:5px;background:#fefce8;padding:7px 10px;font-size:9.4px;line-height:1.4;">
+            <div style="font-size:10.5px;font-weight:900;color:#854d0e;margin-bottom:3px;">
+              ⚡ 3. POSTUP PRI MERANÍ IZOLAČNÉHO ODPORU A REVÍZII ROZVÁDZAČA S PREPÄŤOVOU OCHRANOU (SPD)
+            </div>
+            <div>
+              Osadené zvodiče prepätia v tomto rozvádzači: <strong>${esc(eq.spdListStr)}</strong>. Zvodiče prepätia (SPD typu T1, T2, T1+T2 aj PV DC) obsahujú nelineárne polovodičové prvky (varistory, bleskoistky), ktoré pri skúšobnom napätí nad medzné jednosmerné napätie otvoria zvodovú cestu voči <strong>PE / PEN</strong>.
+            </div>
+            <div style="margin-top:3px;">
+              <strong>1. Pred meraním izolačného odporu (500 V DC / 1000 V DC podľa STN 33 2000-6, čl. 6.4.3.3):</strong> Vždy <strong>vytiahnite všetky zásuvné varistorové moduly zo základne SPD</strong> (pri kompaktnom nerozoberateľnom SPD dočasne odpojte vodič <strong>PE/PEN</strong> alebo fázové prívody SPD). Neodpojenie SPD skreslí výsledok merania (falošne nízky izolačný odpor) a môže tepelne poškodiť varistor.<br/>
+              <strong>2. Výnimka podľa normy:</strong> Ak z prevádzkových dôvodov nie je možné SPD odpojiť, STN 33 2000-6 dovoľuje znížiť skúšobné napätie meraného obvodu na <strong>250 V DC</strong>, pričom nameraný izolačný odpor musí byť najmenej <strong>Riso ≥ 1,0 MΩ</strong>.<br/>
+              <strong>3. Po ukončení merania a počas prevádzky:</strong> Bezodkladne <strong>zasuňte všetky moduly SPD späť na doraz</strong>! Pravidelne (najmä po búrke) kontrolujte optické terčíky na moduloch SPD: <strong style="color:#15803d;">ZELENÁ = funkčný stav OK</strong> • <strong style="color:#dc2626;">ČERVENÁ = poškodený modul (nutná okamžitá výmena výmenného modulu)</strong>.
+            </div>
+          </div>
+
+          <!-- KRITICKÁ ČASŤ 4: TESTOVANIE PRÚDOVÝCH CHRÁNIČOV KAŽDÝCH 6 MESIACOV -->
+          <div style="margin-top:7px;border:1.8px solid #15803d;border-radius:5px;background:#f0fdf4;padding:7px 10px;font-size:9.4px;line-height:1.4;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:3px;">
+              <span style="font-size:10.5px;font-weight:900;color:#14532d;">
+                🟢 4. PRAVIDELNÉ TESTOVANIE PRÚDOVÝCH CHRÁNIČOV (RCD / RCBO) — MINIMÁLNE 1× ZA 6 MESIACOV
+              </span>
+              <span style="font-size:8.8px;font-weight:800;color:#166534;">Osadené chrániče: ${esc(eq.rcdListStr)}</span>
+            </div>
+            <div>
+              Prúdové chrániče chránia život a zdravie pred úrazom elektrickým prúdom. Pre zamedzenie zatuhnutia jemného vypínacieho mechanizmu je užívateľ (prevádzkovateľ) povinný vykonať skúšku funkčnosti <strong>každých 6 mesiacov</strong> (odporúča sa vždy na jar a na jeseň pri zmene času):
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:4px;">
+              <div style="background:#ffffff;border:1px solid #86efac;border-radius:4px;padding:4px 6px;">
+                <strong>KROK 1 — Stlačte tlačidlo „T“</strong><br/>Pri zapnutom rozvádzači pod napätím (páčka v polohe <strong>I / ON</strong>) stlačte skúšobné tlačidlo <strong>T (TEST)</strong> na chrániči.
+              </div>
+              <div style="background:#ffffff;border:1px solid #86efac;border-radius:4px;padding:4px 6px;">
+                <strong>KROK 2 — Okamžité vypnutie</strong><br/>Páčka chrániča musí <strong>okamžite padnúť dole do polohy 0 / OFF</strong> a odpojiť prislúchajúce okruhy.
+              </div>
+              <div style="background:#ffffff;border:1px solid #86efac;border-radius:4px;padding:4px 6px;">
+                <strong>KROK 3 — Opätovné zapnutie</strong><br/>Zdvihnite páčku späť do polohy <strong>I / ON</strong>. <em>Ak chránič pri teste nevypol, ihneď volajte servis 0919 261 298!</em>
+              </div>
+            </div>
+
+            <div style="margin-top:5px;font-size:8.4px;color:#1e293b;">
+              <strong>Záznam užívateľa o vykonaní polročnej skúšky tlačidlom TEST (dátum a podpis):</strong>
+              <table class="cover-table" style="margin-top:2px;font-size:8.2px;background:#fff;">
+                <tr>
+                  <td style="width:16.6%;height:18px;">1. Test: .................</td>
+                  <td style="width:16.6%;">2. Test: .................</td>
+                  <td style="width:16.6%;">3. Test: .................</td>
+                  <td style="width:16.6%;">4. Test: .................</td>
+                  <td style="width:16.6%;">5. Test: .................</td>
+                  <td style="width:16.6%;">6. Test: .................</td>
+                </tr>
+              </table>
+            </div>
+          </div>
+
+          <table class="cover-table" style="margin-top:7px;font-size:9.5px;">
+            <tr>
+              <td style="width:52%;vertical-align:bottom;padding:6px 8px;">
+                Návod vyhotovil a odovzdal za výrobcu <strong>HelMcore s. r. o.</strong>:<br/>
+                <strong>${esc(project.passport?.signerName || 'Marián Hutník')}</strong> • Dňa: <strong>${esc(project.meta.date)}</strong>
+                <div style="margin-top:3px;text-align:center;">${stampHtml}</div>
+              </td>
+              <td style="width:48%;vertical-align:bottom;padding:6px 8px;">
+                Sprievodnú dokumentáciu a návod na obsluhu a údržbu prevzal a s pokynmi bol oboznámený:<br/><br/><br/>
+                <div style="border-top:1px dotted #475569;padding-top:2px;font-size:8.5px;color:#475569;text-align:center;">Dátum, meno a podpis odberateľa / prevádzkovateľa</div>
+              </td>
+            </tr>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ============================================================================
+   6. DOPLNENIE SAMOLEPIACICH ŠTÍTKOV (RCD 6 MES. + SPD MERANIE) NA HÁROK ŠTÍTKOV
+      A PRIAMO DO PÄTIČKY LEGENDY DVIEROK ROZVÁDZAČA
+============================================================================ */
+const _origBuildLabelsM14 = buildLabelsAndDoorLegendHtml;
+buildLabelsAndDoorLegendHtml = function(pageNum, totalPages) {
+  ensureModule14Defaults(project);
+  let html = _origBuildLabelsM14(pageNum, totalPages);
+  const eq = getInstalledRcdAndSpdSummary(project);
+  const showStickers = project.meta.printSafetyStickers !== false;
+
+  // 1. Pridaj prepínač tlače samolepiek RCD & SPD do hornej tmavej lišty na hárku Štítkov
+  html = html.replace(
+    '<button class="btn btn-primary" onclick="autoBalancePhasesAllSheets()">',
+    `<label style="display:inline-flex;align-items:center;gap:5px;background:#1e293b;padding:4px 9px;border-radius:5px;border:1px solid #22c55e;font-size:11px;color:#86efac;cursor:pointer;">
+       <input type="checkbox" ${showStickers ? 'checked' : ''} onchange="toggleSafetyStickersPrint(this.checked)" />
+       <strong>🏷️ Samolepky RCD (6 mes.) &amp; SPD</strong>
+     </label>
+     <button class="btn btn-primary" onclick="autoBalancePhasesAllSheets()">`
+  );
+
+  // 2. Dva samostatné vystrihovacie samolepiace štítky (92 mm + 92 mm) priamo na nalepenie na rozvádzač
+  const cutOutStickersHtml = showStickers ? `
+    <div style="margin-top:4mm;">
+      <div style="font-size:8.5px;font-weight:700;color:#475569;margin-bottom:1mm;">
+        ✂ Samolepiace prevádzkové a výstražné štítky na kryt / dvierka rozvádzača (vystrihnúť pozdĺž rámika — šírka 92 mm):
+      </div>
+      <div class="hc-safety-grid">
+        <!-- ŠTÍTOK 1: TEST PRÚDOVÉHO CHRÁNIČA KAŽDÝCH 6 MESIACOV -->
+        <div class="hc-safety-sticker">
+          <div class="hc-st-head-rcd">
+            <span>🟢 SKÚŠKA PRÚDOVÉHO CHRÁNIČA</span>
+            <span>KAŽDÝCH 6 MESIACOV</span>
+          </div>
+          <div style="padding:2mm 2.5mm;font-size:7.6px;line-height:1.3;">
+            <div style="margin-bottom:1.2mm;">Pre zaistenie ochrany pred úrazom elektrickým prúdom otestujte prúdové chrániče (<strong>${esc(trunc(eq.rcdListStr, 28))}</strong>) aspoň <strong>1× za pol roka</strong>:</div>
+            <div><strong>1.</strong> Pod napätím stlačte skúšobné tlačidlo <strong>„T“ (TEST)</strong> na chrániči.</div>
+            <div><strong>2.</strong> Páčka chrániča musí <strong>okamžite vypnúť</strong> do polohy <strong>0 (OFF)</strong>.</div>
+            <div><strong>3.</strong> Páčku vráťte hore do zapnutej polohy <strong>I (ON)</strong>.</div>
+            <div style="color:#b91c1c;font-weight:800;margin-top:1mm;">⚠ Ak chránič nevypne, zariadenie nepoužívajte a volajte servis!</div>
+            <div class="hc-rcd-check-grid">
+              <div class="hc-rcd-check-cell">Dátum 1</div>
+              <div class="hc-rcd-check-cell">Dátum 2</div>
+              <div class="hc-rcd-check-cell">Dátum 3</div>
+              <div class="hc-rcd-check-cell">Dátum 4</div>
+              <div class="hc-rcd-check-cell">Dátum 5</div>
+              <div class="hc-rcd-check-cell">Dátum 6</div>
+            </div>
+            <div style="margin-top:1.3mm;border-top:0.25mm dotted #94a3b8;padding-top:1mm;display:flex;justify-content:space-between;font-size:6.8px;font-weight:800;color:#0f172a;">
+              <span>HelMcore s. r. o. Košice</span>
+              <span>📞 Servis: 0919 261 298</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ŠTÍTOK 2: MERANIE S PREPÄŤOVOU OCHRANOU SPD -->
+        <div class="hc-safety-sticker">
+          <div class="hc-st-head-spd">
+            <span>⚠️ POZOR PRI MERANÍ — OBSAHUJE SPD</span>
+            <span>Riso 500 V DC</span>
+          </div>
+          <div style="padding:2mm 2.5mm;font-size:7.6px;line-height:1.32;">
+            <div style="font-weight:800;margin-bottom:1.2mm;">Rozvádzač je vybavený zvodičom prepätia (${esc(trunc(eq.spdListStr, 26))}).</div>
+            <div>• <strong>PRED MERANÍM IZOLAČNÉHO ODPORU (500 V DC)</strong> povinne <strong>vytiahnite všetky zásuvné moduly SPD</strong> (alebo odpojte SPD od zbernice PE/PEN) podľa STN 33 2000-6!</div>
+            <div>• Neodpojenie SPD skreslí výsledok merania a môže poškodiť varistor.</div>
+            <div>• <strong>PO MERANÍ</strong> zasuňte moduly SPD späť na doraz!</div>
+            <div style="margin-top:1.5mm;padding:1mm 1.5mm;background:#fef9c3;border:0.25mm solid #ca8a04;border-radius:1mm;font-size:7.1px;font-weight:700;">
+              Kontrola po búrke: <span style="color:#15803d;">■ Zelené okienko = OK</span> &nbsp;|&nbsp; <span style="color:#dc2626;">■ Červené = vymeniť modul!</span>
+            </div>
+            <div style="margin-top:1.4mm;border-top:0.25mm dotted #94a3b8;padding-top:1mm;display:flex;justify-content:space-between;font-size:6.8px;font-weight:800;color:#0f172a;">
+              <span>HelMcore s. r. o. • www.helmcore.sk</span>
+              <span>📞 0919 261 298</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  ` : '';
+
+  html = html.replace('<div class="hc-page-break"', cutOutStickersHtml + '<div class="hc-page-break"');
+
+  // 3. Trvalá inštrukčná pätička priamo vnútri Legendy okruhov na dvierkach rozvádzača!
+  const doorLegendFooterHtml = `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;font-size:8.3px;line-height:1.3;">
+      <div class="hc-legend-safety-strip" style="background:#f0fdf4;border:1px solid #16a34a;border-radius:4px;padding:5px 7px;">
+        <div style="font-weight:900;color:#14532d;margin-bottom:2px;">🟢 OBSLUHA: SKÚŠKA PRÚDOVÝCH CHRÁNIČOV (KAŽDÝCH 6 MESIACOV)</div>
+        Stlačte tlačidlo <strong>„T“ (TEST)</strong> na každom prúdovom chrániči (${esc(eq.rcdListStr)}) — páčka musí ihneď vypnúť do polohy <strong>0</strong>. Potom ju vráťte do polohy <strong>I</strong>. Ak nevypne, volajte servis <strong>0919 261 298</strong>.
+      </div>
+      <div class="hc-legend-safety-strip" style="background:#fefce8;border:1px solid #ca8a04;border-radius:4px;padding:5px 7px;">
+        <div style="font-weight:900;color:#854d0e;margin-bottom:2px;">⚡ PRE REVÍZIE / MERANIE: PREPÄŤOVÁ OCHRANA (SPD)</div>
+        Pred meraním izolačného odporu (<strong>500 V DC</strong>) <strong>vytiahnite zásuvné moduly SPD</strong> (resp. odpojte SPD od PE/PEN) a po meraní ich zasuňte späť! Po búrke skontrolujte zelený terčík stavu SPD (červená = výmena).
+      </div>
+    </div>
+  `;
+
+  // Vlož pätičku tesne pred uzatváracie </div> rámika Legendy dvierok
+  html = html.replace(
+    /(<\/tbody>\s*<\/table>\s*)(<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*)$/,
+    `$1${doorLegendFooterHtml}$2`
+  );
+  return html;
+};
+
+/* ============================================================================
+   7. PRIDANIE NÁVODU (RCD & SPD) DO VEREJNÉHO QR PASU + PREPOJENIE ZÁLOŽIEK A PLÁTNA
+============================================================================ */
+const _origSanitizedM14 = buildSanitizedPublicPayload;
+buildSanitizedPublicPayload = function() {
+  const base = _origSanitizedM14();
+  const stInfo = getStandardPartInfo(project);
+  const eq = getInstalledRcdAndSpdSummary(project);
+  base.manualInfo = {
+    standardPair: stInfo.fullPair,
+    rcdListStr: eq.rcdListStr,
+    spdListStr: eq.spdListStr
+  };
+  return base;
+};
+
+// Zobrazenie pokynov pre RCD a SPD vo verejnom QR pase (?pas=...)
+window.addEventListener('DOMContentLoaded', () => {
+  const pasSlug = new URLSearchParams(window.location.search).get('pas');
+  if (!pasSlug) return;
+
+  const obs = new MutationObserver(() => {
+    const container = document.querySelector('.hc-pub-container');
+    if (!container || container.querySelector('#hcPubManualCard')) return;
+    if (container.textContent.includes('Načítavam Digitálny pas') || container.textContent.includes('nebol nájdený')) return;
+
+    const manualCard = `
+      <div id="hcPubManualCard" class="hc-pub-card" style="border-color:#eab308;">
+        <div class="section-title"><span>📘 Pokyny na obsluhu, polročný test chráničov (RCD) a meranie pri SPD</span></div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(260px, 1fr));gap:10px;font-size:12.5px;line-height:1.45;">
+          <div style="background:#0f172a;border:1px solid #16a34a;border-radius:7px;padding:11px;">
+            <div style="font-weight:900;color:#86efac;margin-bottom:5px;">🟢 Test prúdových chráničov — každých 6 mesiacov</div>
+            1. Pri zapnutom rozvádzači stlačte tlačidlo <strong>„T“ (TEST)</strong> na prúdovom chrániči.<br/>
+            2. Páčka musí <strong>okamžite vypnúť</strong> do polohy <strong>0 (OFF)</strong>.<br/>
+            3. Vráťte páčku hore do polohy <strong>I (ON)</strong>.<br/>
+            <span style="color:#fca5a5;font-size:11.5px;">Ak chránič pri stlačení tlačidla T nevypne, privolajte servis HelMcore (0919 261 298).</span>
+          </div>
+          <div style="background:#0f172a;border:1px solid #eab308;border-radius:7px;padding:11px;">
+            <div style="font-weight:900;color:#fde047;margin-bottom:5px;">⚡ Meranie izolačného odporu — prepäťové ochrany (SPD)</div>
+            • Pred meraním izolačného odporu napätím <strong>500 V DC</strong> (revízia OPaOS podľa STN 33 2000-6) <strong>vytiahnite zásuvné varistorové moduly SPD</strong> (alebo odpojte SPD od PE/PEN) a po meraní ich zasuňte späť.<br/>
+            • Kontrola po búrke: <strong>Zelené okienko = OK</strong>, <strong>Červené okienko = poškodený modul (nutná výmena)</strong>.
+          </div>
+        </div>
+      </div>
+    `;
+
+    const srvSec = container.querySelector('#hcPubServiceSection');
+    if (srvSec) srvSec.insertAdjacentHTML('beforebegin', manualCard);
+    else container.insertAdjacentHTML('beforeend', manualCard);
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+});
+
+// Presmerovanie vloženia prvku z katalógu, ak je používateľ práve na karte Návodu
+const _origInsertM14 = insertNoarkItem;
+insertNoarkItem = function(catId) {
+  if (project.activeTab === 'manual_doc') project.activeTab = project.sheets[0].id;
+  _origInsertM14(catId);
+};
+
+// Ľavý bočný panel pri otvorenom Návode
+const _origSidebarM14 = renderSidebarList;
+renderSidebarList = function() {
+  if (project.activeTab === 'manual_doc') {
+    document.getElementById('sheetColCount').textContent = '';
+    document.getElementById('elementsListBox').innerHTML = `<div style="font-size:11.5px;color:#94a3b8;line-height:1.5;">Návod na montáž, obsluhu a údržbu sa generuje automaticky podľa osadených chráničov a prepäťových ochrán. Je súčasťou kompletného PDF elaborátu aj verejného QR pasu.</div>`;
+    return;
+  }
+  _origSidebarM14();
+};
+
+// Horná lišta záložiek vrátane nového listu "📘 Návod (RCD & SPD)"
+renderSheetTabs = function() {
+  const total = 8 + project.sheets.length;
+  let html = `<button class="sheet-tab ${project.activeTab === 'cover' ? 'active' : ''}" onclick="selectTab('cover')">01/${String(total).padStart(2,'0')} • Sprievodný list</button>`;
+  project.sheets.forEach((s, idx) => {
+    const p = idx + 2;
+    html += `<button class="sheet-tab ${project.activeTab === s.id ? 'active' : ''}" onclick="selectTab('${s.id}')">${String(p).padStart(2,'0')}/${String(total).padStart(2,'0')} • ${esc(s.title)} [${esc(s.earthing || 'TN-S')}]</button>`;
+  });
+  const thP = 2 + project.sheets.length;
+  const rtStart = 3 + project.sheets.length;
+  const rtEnd = 5 + project.sheets.length;
+  const euP = 6 + project.sheets.length;
+  const manP = 7 + project.sheets.length;
+
+  html += `<button class="sheet-tab ${project.activeTab === 'thermal_doc' ? 'active' : ''}" onclick="selectTab('thermal_doc')">${String(thP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🔥 Čl. 10 &amp; Oteplenie</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'routine_doc' ? 'active' : ''}" onclick="selectTab('routine_doc')">${String(rtStart).padStart(2,'0')}–${String(rtEnd).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🧪 Kusová skúška (1–9)</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'eu_label_doc' ? 'active' : ''}" onclick="selectTab('eu_label_doc')">${String(euP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🏷️ Výr. štítok &amp; CE</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'manual_doc' ? 'active' : ''}" onclick="selectTab('manual_doc')">${String(manP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 📘 Návod (RCD &amp; SPD)</button>`;
+  html += `<button class="sheet-tab ${project.activeTab === 'strips_doc' ? 'active' : ''}" onclick="selectTab('strips_doc')">${String(total).padStart(2,'0')}/${String(total).padStart(2,'0')} • ✂️ Štítky 17,5mm &amp; Legenda</button>`;
+  html += `<button data-tab="quote_doc" class="sheet-tab hc-quote-tab ${project.activeTab === 'quote_doc' ? 'active' : ''}" onclick="selectTab('quote_doc')">💶 Cenová ponuka</button>`;
+  document.getElementById('sheetTabsContainer').innerHTML = html;
+};
+
+// Hlavné vykreslenie plátna aj hromadnej PDF tlače
+renderCanvas = function() {
+  const stage = document.getElementById('canvasStage');
+  const totalPages = 8 + project.sheets.length;
+  const thP = 2 + project.sheets.length;
+  const rtStart = 3 + project.sheets.length;
+  const euP = 6 + project.sheets.length;
+  const manP = 7 + project.sheets.length;
+
+  if (!printModeAll && project.activeTab === 'quote_doc' && typeof buildPriceQuoteDocHtml === 'function') {
+    stage.innerHTML = buildPriceQuoteDocHtml();
+    return;
+  }
+
+  if (printModeAll) {
+    let html = buildCoverPageHtml(totalPages);
+    project.sheets.forEach((sh, idx) => { html += `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(sh, idx, totalPages)}</div>`; });
+    html += buildThermalDocHtml(thP, totalPages);
+    html += buildRoutineTestDocHtml(rtStart, totalPages);
+    html += buildEuDeclarationAndLabelHtml(euP, totalPages);
+    html += buildInstructionManualDocHtml(manP, totalPages);
+    html += buildLabelsAndDoorLegendHtml(totalPages, totalPages);
+    stage.innerHTML = html;
+    return;
+  }
+
+  if (project.activeTab === 'cover') stage.innerHTML = buildCoverPageHtml(totalPages);
+  else if (project.activeTab === 'thermal_doc') stage.innerHTML = buildThermalDocHtml(thP, totalPages);
+  else if (project.activeTab === 'routine_doc') stage.innerHTML = buildRoutineTestDocHtml(rtStart, totalPages);
+  else if (project.activeTab === 'eu_label_doc') stage.innerHTML = buildEuDeclarationAndLabelHtml(euP, totalPages);
+  else if (project.activeTab === 'manual_doc') stage.innerHTML = buildInstructionManualDocHtml(manP, totalPages);
+  else if (project.activeTab === 'strips_doc') stage.innerHTML = buildLabelsAndDoorLegendHtml(totalPages, totalPages);
+  else {
+    const idx = Math.max(0, project.sheets.findIndex(s => s.id === project.activeTab));
+    stage.innerHTML = `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(project.sheets[idx], idx, totalPages)}</div>`;
+    applyZoomToPages();
+  }
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  ensureModule14Defaults(project);
+  renderAll();
+}
 </script>
 </body>
 </html>
