@@ -8445,6 +8445,347 @@ if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   ensureModule14Defaults(project);
   renderAll();
 }
+/* ============================================================================
+   15. MODUL: AUTOMATICKÉ NAČÍTANIE FIRMY PODĽA IČO (RPO ŠÚ SR + RÚZ MF SR + VIES)
+       NA SPRIEVODNOM LISTE A V CENOVEJ PONUKE (PRE SÚKROMNÉ OSOBY NEZAVADZIA)
+============================================================================ */
+let hcLastIcoStatusMsg = '';
+let hcLastLoadedAddressOnly = '';
+
+(function initModule15IcoLookup() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-ico-lookup-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-top: 5px;
+      padding: 4px 6px;
+      background: #f1f5f9;
+      border: 1px dashed #94a3b8;
+      border-radius: 4px;
+    }
+    .hc-ico-inp {
+      width: 135px !important;
+      padding: 3px 7px !important;
+      font-size: 11px !important;
+      font-weight: 800 !important;
+      border: 1px solid #475569 !important;
+      border-radius: 4px !important;
+      background: #ffffff !important;
+      color: #0f172a !important;
+    }
+    .hc-ico-btn {
+      background: #0f172a;
+      color: #fde047;
+      border: 1px solid #0f172a;
+      border-radius: 4px;
+      padding: 3px 9px;
+      font-size: 10.5px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .hc-ico-btn:hover { opacity: 0.9; }
+    .hc-ico-btn-sec {
+      background: #e2e8f0;
+      color: #0f172a;
+      border: 1px solid #94a3b8;
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    @media print {
+      .hc-ico-lookup-bar { display: none !important; }
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+function hcFetchWithTimeout(url, timeoutMs = 4500) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  return fetch(url, { signal: ctrl.signal })
+    .finally(() => clearTimeout(t));
+}
+
+async function hcFetchJsonWithCorsFallback(targetUrl) {
+  const attempts = [
+    targetUrl,
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+    `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`
+  ];
+  for (const u of attempts) {
+    try {
+      const res = await hcFetchWithTimeout(u, 4200);
+      if (!res.ok) continue;
+      const txt = await res.text();
+      if (!txt || txt.trim().startsWith('<')) continue;
+      return JSON.parse(txt);
+    } catch (_) {}
+  }
+  return null;
+}
+
+function hcFormatPsc(rawPsc) {
+  const clean = String(rawPsc || '').replace(/\s+/g, '');
+  if (/^\d{5}$/.test(clean)) return `${clean.slice(0, 3)} ${clean.slice(3)}`;
+  return clean;
+}
+
+function hcCleanCityName(city) {
+  return String(city || '')
+    .replace(/\s*-\s*mestská časť.*$/i, '')
+    .trim();
+}
+
+/* Hlavné vyhľadávanie subjektu podľa 8-miestneho IČO (RPO ŠÚ SR + RegisterUZ MF SR + VIES IČ DPH) */
+async function hcLookupCompanyByIco(rawIco) {
+  const ico = String(rawIco || '').replace(/\D/g, '');
+  if (ico.length !== 8) {
+    alert('Zadaj platné 8-miestne IČO (napr. 57475393). Ak ide o súkromnú osobu, vypíš meno a adresu klasicky ručne.');
+    return null;
+  }
+
+  // Lokálna vyrovnávacia pamäť pre okamžitú odozvu pri opakovanom IČO
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem('hc_ico_company_cache_v1') || '{}'); } catch (_) {}
+
+  let name = '';
+  let street = '';
+  let psc = '';
+  let city = '';
+  let dic = '';
+  let icDph = '';
+
+  // 1. Oficiálny Register právnických osôb a podnikateľov SR (ŠÚ SR OpenData API)
+  try {
+    const rpoRes = await hcFetchWithTimeout(`https://api.statistics.sk/rpo/v1/search?identifier=${ico}`, 4500);
+    if (rpoRes.ok) {
+      const rpoData = await rpoRes.json();
+      const entry = (rpoData?.results || [])[0];
+      if (entry) {
+        const activeName = (entry.fullNames || []).find(n => !n.validTo) || (entry.fullNames || [])[0];
+        if (activeName?.value) name = activeName.value.trim();
+
+        const activeAddr = (entry.addresses || []).find(a => !a.validTo) || (entry.addresses || [])[0];
+        if (activeAddr) {
+          const stName = (activeAddr.street || '').trim();
+          const regNo = activeAddr.regNumber ? String(activeAddr.regNumber).trim() : '';
+          const bldNo = activeAddr.buildingNumber ? String(activeAddr.buildingNumber).trim() : '';
+          const numPart = (regNo && bldNo) ? `${regNo}/${bldNo}` : (bldNo || regNo);
+          street = `${stName} ${numPart}`.trim();
+          psc = hcFormatPsc((activeAddr.postalCodes || [])[0] || '');
+          city = hcCleanCityName(activeAddr.municipality?.value || '');
+          if (!street && city && numPart) street = `${city} ${numPart}`;
+        }
+      }
+    }
+  } catch (_) {}
+
+  // 2. Register účtovných závierok MF SR (dotiahne DIČ a prípadne doplní názov/adresu)
+  try {
+    const searchRuz = await hcFetchJsonWithCorsFallback(
+      `https://www.registeruz.sk/cruz-public/domain/accountingentity/simplesearch?ico=${ico}`
+    );
+    const ruzId = searchRuz?.id?.[0];
+    if (ruzId) {
+      const detailRuz = await hcFetchJsonWithCorsFallback(
+        `https://www.registeruz.sk/cruz-public/domain/accountingentity/show/${ruzId}`
+      );
+      if (detailRuz) {
+        if (!name && detailRuz.nazovUJ) name = String(detailRuz.nazovUJ).trim();
+        if (!street && detailRuz.ulica) street = String(detailRuz.ulica).trim();
+        if (!psc && detailRuz.psc) psc = hcFormatPsc(detailRuz.psc);
+        if (!city && detailRuz.mesto) city = hcCleanCityName(detailRuz.mesto);
+        if (detailRuz.dic) dic = String(detailRuz.dic).trim();
+      }
+    }
+  } catch (_) {}
+
+  // 3. Overenie platiteľa DPH v registri EÚ VIES (ak má subjekt slovenské DIČ)
+  if (/^\d{10}$/.test(dic)) {
+    try {
+      const viesData = await hcFetchJsonWithCorsFallback(
+        `https://ec.europa.eu/taxation_customs/vies/rest-api/ms/SK/vat/${dic}`
+      );
+      if (viesData && viesData.isValid === true) {
+        icDph = `SK${dic}`;
+      }
+    } catch (_) {}
+  }
+
+  // Záložný návrat z lokálnej cache, ak by mal používateľ výpadok internetu
+  if (!name && cache[ico]) return cache[ico];
+  if (!name) return null;
+
+  const addrParts = [street, [psc, city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  const taxParts = [`IČO: ${ico}`];
+  if (dic) taxParts.push(`DIČ: ${dic}`);
+  if (icDph) taxParts.push(`IČ DPH: ${icDph}`);
+
+  const fullAddressAndIds = [addrParts, taxParts.join(' • ')].filter(Boolean).join(' • ');
+
+  const result = { ico, name, addrParts, dic, icDph, fullAddressAndIds };
+  try {
+    cache[ico] = result;
+    localStorage.setItem('hc_ico_company_cache_v1', JSON.stringify(cache));
+  } catch (_) {}
+
+  return result;
+}
+
+/* Aplikovanie nájdenej firmy do projektu, Sprievodného listu a Cenovej ponuky */
+async function hcRunIcoAutofill(optionalRawValue) {
+  let candidate = String(optionalRawValue || '').trim();
+  if (!candidate) {
+    candidate = document.getElementById('hcQuickIcoInput')?.value
+      || document.getElementById('hcQuoteIcoInput')?.value
+      || project?.meta?.investorAddress
+      || '';
+  }
+
+  // Ak je v texte napr. "IČO: 57 475 393" alebo čistých 8 číslic, vytiahni 8-číslie
+  const match8 = candidate.replace(/\s+/g, '').match(/(\d{8})/);
+  const icoClean = match8 ? match8[1] : candidate.replace(/\D/g, '');
+
+  const btnEl = document.getElementById('hcQuickIcoBtn') || document.getElementById('hcQuoteIcoBtn');
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ Hľadám v registri...';
+  }
+
+  const found = await hcLookupCompanyByIco(icoClean);
+
+  if (btnEl) {
+    btnEl.disabled = false;
+    btnEl.textContent = '🔍 Načítať podľa IČO';
+  }
+
+  if (!found) {
+    if (icoClean.length === 8) {
+      alert(`Subjekt s IČO ${icoClean} sa nepodarilo nájsť v registri RPO / RÚZ. Skontroluj preklep alebo vypíš údaje ručne.`);
+    }
+    return;
+  }
+
+  // Zápis do dátového modelu projektu
+  if (!project.meta) project.meta = {};
+  project.meta.investor = found.name;
+  project.meta.investorAddress = found.fullAddressAndIds;
+  hcLastLoadedAddressOnly = found.addrParts || '';
+  hcLastIcoStatusMsg = `✔ Načítané: ${found.name}${found.icDph ? ' (platca DPH)' : ''}`;
+
+  // Zosynchronizuj aj existujúce inputy na Sprievodnom liste, ak sú vykreslené
+  const coverInputs = findCoverInvestorInputs();
+  if (coverInputs.invInp) {
+    coverInputs.invInp.value = found.name;
+    coverInputs.invInp.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (coverInputs.addrInp) {
+    coverInputs.addrInp.value = found.fullAddressAndIds;
+    coverInputs.addrInp.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  saveLocal();
+  renderAll();
+}
+
+function hcCopyCompanyAddrToSite() {
+  const addrToUse = hcLastLoadedAddressOnly || (project.meta?.investorAddress || '').split('•')[0].trim();
+  if (!addrToUse) return;
+  project.meta.siteAddress = addrToUse;
+  const coverInputs = findCoverInvestorInputs();
+  if (coverInputs.siteInp) {
+    coverInputs.siteInp.value = addrToUse;
+    coverInputs.siteInp.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  saveLocal();
+  renderAll();
+}
+
+/* Nájde priamo v DOM na Sprievodnom liste riadky Investor a Adresa investora / IČO */
+function findCoverInvestorInputs() {
+  let invInp = null, addrInp = null, siteInp = null, addrCell = null;
+  document.querySelectorAll('#canvasStage table tr').forEach(tr => {
+    const labelTxt = (tr.querySelector('th, td')?.textContent || '').toLowerCase();
+    const inp = tr.querySelector('input, textarea');
+    if (!inp) return;
+    if (labelTxt.includes('miesto') && labelTxt.includes('stavby')) siteInp = inp;
+    else if (labelTxt.includes('investor') && labelTxt.includes('odberate')) invInp = inp;
+    else if (labelTxt.includes('adresa investora') || labelTxt.includes('ičo')) {
+      addrInp = inp;
+      addrCell = inp.parentElement;
+    }
+  });
+  return { invInp, addrInp, siteInp, addrCell };
+}
+
+function injectIcoControlsIntoActiveStage() {
+  // A) Na Sprievodnom liste (List 01): pripoj čistý panel priamo pod kolónku "Adresa investora / IČO"
+  if (project.activeTab === 'cover' && !printModeAll) {
+    const { addrInp, addrCell } = findCoverInvestorInputs();
+    if (addrCell && !document.getElementById('hcCoverIcoBar')) {
+      // Umožni stlačiť Enter aj priamo v pôvodnom poli "Adresa investora / IČO"
+      if (addrInp && !addrInp.dataset.hcIcoBound) {
+        addrInp.dataset.hcIcoBound = '1';
+        addrInp.placeholder = 'Pre súkromnú osobu vypíš adresu ručne, alebo zadaj IČO nižšie...';
+        addrInp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            const digits = addrInp.value.replace(/\s+/g, '');
+            if (/\d{8}/.test(digits)) {
+              e.preventDefault();
+              hcRunIcoAutofill(addrInp.value);
+            }
+          }
+        });
+      }
+
+      const bar = document.createElement('div');
+      bar.id = 'hcCoverIcoBar';
+      bar.className = 'hc-ico-lookup-bar no-print-bar';
+      bar.innerHTML = `
+        <span style="font-size:10px;font-weight:800;color:#334155;">🏢 Firma / IČO:</span>
+        <input type="text" id="hcQuickIcoInput" class="hc-ico-inp" placeholder="Zadaj IČO (8 číslic)" maxlength="12"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();hcRunIcoAutofill(this.value);}" />
+        <button type="button" id="hcQuickIcoBtn" class="hc-ico-btn" onclick="hcRunIcoAutofill()">🔍 Načítať podľa IČO</button>
+        <button type="button" class="hc-ico-btn-sec" onclick="hcCopyCompanyAddrToSite()" title="Skopírovať ulicu a mesto sídla firmy aj do riadku Miesto / Adresa stavby">📍 Rovnaká adresa stavby</button>
+        ${hcLastIcoStatusMsg ? `<span style="font-size:10px;font-weight:800;color:#15803d;">${esc(hcLastIcoStatusMsg)}</span>` : `<span style="font-size:9.5px;color:#64748b;">(Súkromnú osobu vypíš normálne ručne)</span>`}
+      `;
+      addrCell.appendChild(bar);
+    }
+  }
+
+  // B) Na karte "💶 Cenová ponuka": pridaj rýchle načítanie odberateľa podľa IČO do hornej lišty
+  if (project.activeTab === 'quote_doc' && !printModeAll) {
+    const topBarBtns = document.querySelector('#canvasStage .no-print-bar div[style*="display:flex"]');
+    if (topBarBtns && !document.getElementById('hcQuoteIcoInput')) {
+      const wrap = document.createElement('span');
+      wrap.style.cssText = 'display:inline-flex;align-items:center;gap:5px;';
+      wrap.innerHTML = `
+        <input type="text" id="hcQuoteIcoInput" placeholder="IČO odberateľa..." maxlength="12"
+          style="width:120px;padding:4px 7px;border-radius:4px;border:1px solid #475569;background:#1e293b;color:#fde047;font-size:11px;font-weight:800;"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();hcRunIcoAutofill(this.value);}" />
+        <button type="button" id="hcQuoteIcoBtn" class="btn btn-primary" onclick="hcRunIcoAutofill(document.getElementById('hcQuoteIcoInput').value)">🔍 Načítať podľa IČO</button>
+      `;
+      topBarBtns.insertBefore(wrap, topBarBtns.firstChild);
+    }
+  }
+}
+
+const _origRenderCanvasM15 = renderCanvas;
+renderCanvas = function() {
+  _origRenderCanvasM15();
+  injectIcoControlsIntoActiveStage();
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  injectIcoControlsIntoActiveStage();
+}
 </script>
 </body>
 </html>
+
+  
