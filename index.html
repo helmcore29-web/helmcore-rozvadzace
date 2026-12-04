@@ -5257,12 +5257,10 @@ buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
   `;
   document.head.appendChild(st);
 })();
-
 /* Výpočet zaťaženia fáz L1, L2, L3 a normová kontrola preťaženia chráničov RCD */
 function analyzePhasesAndRcdProtection(proj) {
   const s = proj.supply || {};
   const is1F = s.phaseSystem === '1F_230';
-  const ks = Math.min(1, Math.max(0.2, Number(proj.thermal?.simultaneityKs) || 0.7));
   const allSheets = proj.sheets || [];
   const allItems = allSheets.flatMap(sh => sh.items || []);
 
@@ -5272,22 +5270,45 @@ function analyzePhasesAndRcdProtection(proj) {
     : (Number(s.inCurrentA) || 40);
 
   const rawSum = { L1: 0, L2: 0, L3: 0 };
+  let circuitCount = 0;
+
   allSheets.forEach(sh => {
     (sh.items || []).forEach(it => {
       if (it.isIncoming || ['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind)) return;
-      // Ak ide o vnútorný medziprvok v reťazci (napr. istič FA4 -> stýkač -KM5), rátaj prúd iba na ističi, nie duplicitne na stýkači!
+      // Ak ide o vnútorný medziprvok v reťazci (napr. istič FA4 -> stýkač KM5), rátaj prúd iba na ističi, nie duplicitne na stýkači!
       if (it.parentFeederId && ['CONTACTOR_ONLY', 'METER_ONLY', 'THERMAL_ONLY'].includes(it.kind)) return;
       const cur = Number(it.current) || 0;
       if (cur <= 0) return;
+
+      circuitCount++;
       const phs = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : ['L1']);
       phs.forEach(p => { if (rawSum[p] !== undefined) rawSum[p] += cur; });
     });
   });
 
+  // 1. Normový koeficient súčasnosti (RDF) podľa STN EN IEC 61439-3 (Tab. 101)
+  let normKs = 1.0;
+  if (circuitCount >= 10) normKs = 0.5;
+  else if (circuitCount >= 6) normKs = 0.6;
+  else if (circuitCount >= 4) normKs = 0.7;
+  else if (circuitCount >= 2) normKs = 0.8;
+
+  // Ak bolo v Oteplení ručne zmenené ks (iné než predvolených 0.7), zohľadni ho, inak ber normu
+  const rawUserKs = Number(proj.thermal?.simultaneityKs);
+  const baseKs = (rawUserKs > 0 && rawUserKs !== 0.7)
+    ? Math.min(1, Math.max(0.1, rawUserKs))
+    : normKs;
+
+  // 2. Reálny prevádzkový strop podľa hlavného ističa (upstreamInA):
+  // Najzaťaženejšia fáza sa oreže na upstreamInA a ostatné fázy zachovajú presný pomer pre graf aj oteplenie
+  const maxRaw = is1F ? rawSum.L1 : Math.max(rawSum.L1, rawSum.L2, rawSum.L3);
+  const exactEffKs = maxRaw > 0 ? Math.min(baseKs, upstreamInA / maxRaw) : baseKs;
+  const ks = +exactEffKs.toFixed(2);
+
   const effLoad = {
-    L1: +(rawSum.L1 * ks).toFixed(1),
-    L2: +(rawSum.L2 * ks).toFixed(1),
-    L3: +(rawSum.L3 * ks).toFixed(1)
+    L1: Math.min(upstreamInA, +(rawSum.L1 * exactEffKs).toFixed(1)),
+    L2: is1F ? 0 : Math.min(upstreamInA, +(rawSum.L2 * exactEffKs).toFixed(1)),
+    L3: is1F ? 0 : Math.min(upstreamInA, +(rawSum.L3 * exactEffKs).toFixed(1))
   };
 
   let imbalancePct = 0;
@@ -5298,7 +5319,7 @@ function analyzePhasesAndRcdProtection(proj) {
     imbalancePct = Math.round(((maxV - minV) / maxV) * 100);
   }
 
-  // Kontrola preťaženia prúdových chráničov RCD podľa STN EN 61439 / STN 33 2000-5-53
+  // 3. Kontrola preťaženia prúdových chráničov RCD podľa STN EN 61439 / STN 33 2000-5-53
   const rcdChecks = [];
   allSheets.forEach(sh => {
     const rcds = (sh.items || []).filter(x => x.kind === 'RCD');
@@ -5316,11 +5337,15 @@ function analyzePhasesAndRcdProtection(proj) {
         phs.forEach(p => { if (sumPerPhase[p] !== undefined) sumPerPhase[p] += cA; });
       });
       const maxChildSum = is1F ? sumPerPhase.L1 : Math.max(sumPerPhase.L1, sumPerPhase.L2, sumPerPhase.L3);
-      const designChildLoad = +(maxChildSum * ks).toFixed(1);
 
-      // Chránič je chránený proti preťaženiu, ak:
-      // a) predistenie rozvádzača upstreamInA <= rcdIn, ALEBO
-      // b) súčet ističov za ním na najzaťaženejšej fáze maxChildSum <= rcdIn
+      // Normová súčasnosť pre skupinu ističov za daným chráničom
+      let rcdGroupKs = 1.0;
+      if (children.length >= 10) rcdGroupKs = 0.5;
+      else if (children.length >= 6) rcdGroupKs = 0.6;
+      else if (children.length >= 4) rcdGroupKs = 0.7;
+      else if (children.length >= 2) rcdGroupKs = 0.8;
+      const designChildLoad = +(maxChildSum * rcdGroupKs).toFixed(1);
+
       const protectedUpstream = upstreamInA <= rcdIn;
       const protectedDownstream = maxChildSum <= rcdIn;
       const ok = protectedUpstream || protectedDownstream;
@@ -5337,8 +5362,9 @@ function analyzePhasesAndRcdProtection(proj) {
     });
   });
 
-  return { is1F, upstreamInA, ks, rawSum, effLoad, imbalancePct, rcdChecks };
+  return { is1F, upstreamInA, ks, normKs, rawSum, effLoad, imbalancePct, rcdChecks };
 }
+
 
 /* Automatické rovnomerné rozloženie všetkých 1-fázových okruhov medzi L1, L2, L3 (Greedy algoritmus od najväčších prúdov) */
 function autoBalancePhasesAllSheets() {
