@@ -9605,9 +9605,639 @@ if (typeof project !== 'undefined' && project?.sheets) {
     renderAll();
   }
 }
+/* ============================================================================
+   17. MODUL: ČISTÁ 1-PÓLOVÁ SCHÉMA PRE 3F SÚSTAVU (JEDNA FÁZOVÁ ZBERNICA S "/3"
+       HORE AJ NA VŠETKÝCH 3P PRVKOCH) + PRI 230V VŽDY LEN JEDNA ČISTÁ ČIARA
+       V 1-PÓL AJ 3-PÓL SCHÉME + 2P CHRÁNIČ (VÝBER FÁZY L1/L2/L3 + N)
+============================================================================ */
+
+/* --- Ak Modul 16 ešte nebol vložený, nainštaluj najprv jadro pre 2P RCD --- */
+if (typeof render2PoleRcdSvg !== 'function') {
+  (function bootstrapMod16Core() {
+    const st = document.createElement('style');
+    st.textContent = `
+      .hc-rcd2p-panel { background:#0f172a; border:1.5px solid #10b981; border-radius:7px; padding:9px 10px; margin-bottom:10px; }
+      .hc-ph-btn-group { display:grid; grid-template-columns:repeat(3, 1fr); gap:5px; margin-top:4px; }
+      .hc-ph-pick-btn { padding:5px 6px; border-radius:5px; border:1px solid #475569; background:#1e293b; color:#cbd5e1; font-size:11px; font-weight:800; cursor:pointer; text-align:center; }
+      .hc-ph-pick-btn.active { background:#10b981; color:#0f172a; border-color:#34d399; }
+    `;
+    document.head.appendChild(st);
+
+    if (typeof BASE_CATALOG !== 'undefined' && !BASE_CATALOG.some(x => x.catId === 'RCD-2P-1FN')) {
+      const rcd4Idx = BASE_CATALOG.findIndex(x => x.kind === 'RCD');
+      const rcd2Entry = {
+        catId: 'RCD-2P-1FN', defBrand: 'NOARK', group: 'RCD', kind: 'RCD',
+        title: '🟢 Prúdový chránič 2P (1F + N • výber fázy L1/L2/L3)',
+        desc: '2P (1-fázový + N podľa potreby) • 16A, 25A, 40A, 63A • 30mA / 100mA • Typ A, AC, F',
+        polesOpts: ['2P', '4P'], currents: [16, 25, 40, 63, 80],
+        rcdTypes: ['A', 'AC', 'F', 'G (10mA)', 'S (selektívny)'],
+        sensOpts: ['30mA', '10mA', '100mA', '300mA'],
+        defPoles: '2P', defI: 40, defRcdType: 'A', defSens: '30mA',
+        tePerPole: 1, pvPerPoleBase: 0.45, pvFactor: 0.032
+      };
+      if (rcd4Idx >= 0) BASE_CATALOG.splice(rcd4Idx + 1, 0, rcd2Entry);
+      else BASE_CATALOG.push(rcd2Entry);
+    }
+
+    window.normalizeSheetRcdStates = function(sheet) {
+      if (!sheet || !Array.isArray(sheet.items)) return;
+      const is1F = project.supply?.phaseSystem === '1F_230';
+      const earth = sheet.earthing || project.supply?.earthing || 'TN-S';
+      sheet.items.forEach(it => {
+        if (it.kind !== 'RCD') return;
+        if (is1F) {
+          it.poles = '2P';
+          it.phases = ['L1'];
+          if (it.hasN === undefined) it.hasN = (earth !== 'TN-C' && earth !== 'IT');
+          it.nThroughPole = Boolean(it.hasN);
+        } else if (countPolesNum(it.poles) <= 2) {
+          it.poles = '2P';
+          if (it.hasN === undefined) it.hasN = (earth !== 'TN-C' && earth !== 'IT');
+          it.nThroughPole = Boolean(it.hasN);
+          if (it.hasN) {
+            const chosenPh = (Array.isArray(it.phases) && ['L1', 'L2', 'L3'].includes(it.phases[0])) ? it.phases[0] : 'L1';
+            it.phases = [chosenPh];
+          } else {
+            const validPhs = (Array.isArray(it.phases) ? it.phases : ['L1']).filter(p => ['L1', 'L2', 'L3'].includes(p));
+            it.phases = validPhs.length ? validPhs.slice(0, 2) : ['L1'];
+          }
+        } else {
+          it.poles = '4P';
+          it.phases = ['L1', 'L2', 'L3'];
+          it.hasN = (earth !== 'TN-C' && earth !== 'IT');
+          it.nThroughPole = Boolean(it.hasN);
+        }
+        it.typeLabel = autoModelByBrand(it);
+        it.rating = formatRatingShort(it);
+
+        if (!is1F && countPolesNum(it.poles) <= 2 && it.phases.length === 1) {
+          const rcdPhase = it.phases[0];
+          sheet.items.forEach(ch => {
+            if (ch.parentRcdId === it.id && countPolesNum(ch.poles) < 3) {
+              ch.phases = [rcdPhase];
+            }
+          });
+        }
+      });
+    };
+
+    const _am0 = autoModelByBrand;
+    autoModelByBrand = function(it) {
+      if (it.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+      if (it.kind === 'RCD' || it.kind === 'RCD_2P_RENDER') {
+        let base = _am0({ ...it, kind: 'RCD' });
+        const pStr = countPolesNum(it.poles) <= 2 ? '2P' : '4P';
+        if (/4P|2P|\/4\/|\/2\//.test(base)) {
+          return base.replace(/\b4P\b/g, pStr).replace(/\b2P\b/g, pStr)
+                     .replace(/\/4\//g, pStr === '2P' ? '/2/' : '/4/')
+                     .replace(/\/2\//g, pStr === '4P' ? '/4/' : '/2/');
+        }
+        return `${base} (${pStr})`;
+      }
+      return _am0(it);
+    };
+
+    const _fr0 = formatRatingShort;
+    formatRatingShort = function(it) {
+      if (it.customRatingLine && it.customRatingLine.trim() !== '') return it.customRatingLine.trim();
+      if (it.kind === 'RCD' || it.kind === 'RCD_2P_RENDER') {
+        const pStr = countPolesNum(it.poles) <= 2 ? '2P' : '4P';
+        return `${it.current || 40}A/${pStr} ${it.sens || '30mA'} (${String(it.rcdType || 'A').split(' ')[0]})`;
+      }
+      return _fr0(it);
+    };
+
+    const _ct0 = calcItemTe;
+    calcItemTe = function(it) {
+      if (it.kind === 'RCD' || it.kind === 'RCD_2P_RENDER') return countPolesNum(it.poles) <= 2 ? 2 : 4;
+      return _ct0(it);
+    };
+
+    window.setRcdPolesMode = function(polesVal) {
+      const found = findSelectedItem();
+      if (!found || found.item.kind !== 'RCD') return;
+      const it = found.item;
+      it.poles = project.supply.phaseSystem === '1F_230' ? '2P' : polesVal;
+      if (it.poles === '2P') {
+        it.phases = [(Array.isArray(it.phases) && ['L1','L2','L3'].includes(it.phases[0])) ? it.phases[0] : 'L1'];
+        if (it.hasN === undefined) it.hasN = true;
+        it.nThroughPole = Boolean(it.hasN);
+      } else {
+        it.phases = ['L1', 'L2', 'L3'];
+        it.hasN = (found.sheet.earthing !== 'TN-C' && found.sheet.earthing !== 'IT');
+        it.nThroughPole = Boolean(it.hasN);
+      }
+      normalizeSheetRcdStates(found.sheet);
+      saveLocal(); renderAll();
+    };
+
+    window.setRcdSinglePhase = function(ph) {
+      const found = findSelectedItem();
+      if (!found || found.item.kind !== 'RCD') return;
+      found.item.poles = '2P';
+      found.item.phases = [ph];
+      normalizeSheetRcdStates(found.sheet);
+      saveLocal(); renderAll();
+    };
+
+    window.setRcdTwoPhasePair = function(p1, p2) {
+      const found = findSelectedItem();
+      if (!found || found.item.kind !== 'RCD') return;
+      found.item.poles = '2P';
+      found.item.hasN = false;
+      found.item.nThroughPole = false;
+      found.item.phases = [p1, p2];
+      normalizeSheetRcdStates(found.sheet);
+      saveLocal(); renderAll();
+    };
+
+    window.toggleRcdNeutralWire = function(checked) {
+      const found = findSelectedItem();
+      if (!found || found.item.kind !== 'RCD') return;
+      found.item.hasN = Boolean(checked);
+      found.item.nThroughPole = Boolean(checked);
+      if (checked && found.item.phases?.length > 1) found.item.phases = [found.item.phases[0] || 'L1'];
+      normalizeSheetRcdStates(found.sheet);
+      saveLocal(); renderAll();
+    };
+
+    const _insp0 = renderInspector;
+    renderInspector = function() {
+      const fb = findSelectedItem();
+      if (fb?.sheet) normalizeSheetRcdStates(fb.sheet);
+      _insp0();
+      const found = findSelectedItem();
+      const box = document.getElementById('rightTabEdit');
+      if (!found || !box || found.item.kind !== 'RCD' || document.getElementById('hcRcdModeConfigBox')) return;
+      const it = found.item;
+      const is1F = project.supply.phaseSystem === '1F_230';
+      const is2P = countPolesNum(it.poles) <= 2;
+      const curPh = it.phases?.[0] || 'L1';
+      const curPair = (it.phases || []).join('+');
+
+      box.querySelectorAll('select').forEach(sel => {
+        const optsTxt = Array.from(sel.options).map(o => o.value).join(',');
+        if (optsTxt.includes('2P') && optsTxt.includes('4P') && !sel.dataset.hcRcdHooked) {
+          sel.dataset.hcRcdHooked = '1';
+          sel.value = is2P ? '2P' : '4P';
+          sel.addEventListener('change', (e) => { e.stopImmediatePropagation(); setRcdPolesMode(e.target.value); }, true);
+        }
+      });
+
+      const panel = document.createElement('div');
+      panel.id = 'hcRcdModeConfigBox';
+      panel.className = 'hc-rcd2p-panel';
+      panel.innerHTML = `
+        <div style="font-size:11px;font-weight:900;color:#6ee7b7;margin-bottom:6px;">⚡ ZAPOJENIE PRÚDOVÉHO CHRÁNIČA (${esc(it.tag)})</div>
+        ${!is1F ? `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+            <button type="button" class="hc-ph-pick-btn ${is2P ? 'active' : ''}" onclick="setRcdPolesMode('2P')">2-PÓL (1 fáza + N)</button>
+            <button type="button" class="hc-ph-pick-btn ${!is2P ? 'active' : ''}" onclick="setRcdPolesMode('4P')">4-PÓL (Klasika 3F+N)</button>
+          </div>
+        ` : ''}
+        ${is2P && !is1F ? `
+          <div style="font-size:10.5px;color:#cbd5e1;font-weight:700;">Napájacia fáza 2P chrániča:</div>
+          <div class="hc-ph-btn-group">
+            <button type="button" class="hc-ph-pick-btn ${it.phases.length === 1 && curPh === 'L1' ? 'active' : ''}" onclick="setRcdSinglePhase('L1')">⚫ L1</button>
+            <button type="button" class="hc-ph-pick-btn ${it.phases.length === 1 && curPh === 'L2' ? 'active' : ''}" onclick="setRcdSinglePhase('L2')">🟤 L2</button>
+            <button type="button" class="hc-ph-pick-btn ${it.phases.length === 1 && curPh === 'L3' ? 'active' : ''}" onclick="setRcdSinglePhase('L3')">🔵 L3</button>
+          </div>
+        ` : ''}
+        ${is2P ? `
+          <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11px;color:#f8fafc;cursor:pointer;">
+            <input type="checkbox" ${it.hasN !== false ? 'checked' : ''} onchange="toggleRcdNeutralWire(this.checked)" style="width:auto;" />
+            <span><strong>Vodič N cez 2. pól chrániča</strong> (podľa potreby)</span>
+          </label>
+          ${!is1F && it.hasN === false ? `
+            <div style="margin-top:6px;font-size:10px;color:#94a3b8;">Alebo 2 fázy bez N (400 V):</div>
+            <div class="hc-ph-btn-group">
+              <button type="button" class="hc-ph-pick-btn ${curPair === 'L1+L2' ? 'active' : ''}" onclick="setRcdTwoPhasePair('L1','L2')">L1+L2</button>
+              <button type="button" class="hc-ph-pick-btn ${curPair === 'L2+L3' ? 'active' : ''}" onclick="setRcdTwoPhasePair('L2','L3')">L2+L3</button>
+              <button type="button" class="hc-ph-pick-btn ${curPair === 'L1+L3' ? 'active' : ''}" onclick="setRcdTwoPhasePair('L1','L3')">L1+L3</button>
+            </div>
+          ` : ''}
+        ` : ''}
+      `;
+      const secTitle = box.querySelector('.section-title');
+      if (secTitle) secTitle.insertAdjacentElement('afterend', panel);
+      else box.insertAdjacentElement('afterbegin', panel);
+    };
+
+    window.buildSynthetic2PRcdFeed = function(rcd2p, busY, is1F) {
+      const phs = is1F ? ['L1'] : (rcd2p.phases?.length ? rcd2p.phases : ['L1']);
+      const useN = rcd2p.hasN !== false;
+      const twoPhasesNoN = !useN && phs.length === 2 && !is1F;
+      const sub = { L1: 232, L2: twoPhasesNoN ? 244 : 232, L3: 232, N: useN ? 244 : busY.N };
+      if (twoPhasesNoN) { sub[phs[0]] = 232; sub[phs[1]] = 244; }
+      return { rcd: rcd2p, subBusY: sub };
+    };
+
+    const _vl0 = computeColumnVerticalLayout;
+    computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
+      if (it && it._rcd2pParent) {
+        const pid = it._rcd2pParent.id;
+        const aug = { ...(rcdBusMap || {}), [pid]: { subBusY: { L1: 232, L2: 232, L3: 232, N: 244 } } };
+        const sv = it.parentRcdId;
+        it.parentRcdId = pid;
+        try { return _vl0(it, sheet, aug, memo); } finally { it.parentRcdId = sv; }
+      }
+      return _vl0(it, sheet, rcdBusMap, memo);
+    };
+
+    window.drawNormSlashMarkSvg = function() { return ''; };
+    window.drawHorizSlashMarkSvg = function() { return ''; };
+    window.render2PoleRcdSvg = function() { return ''; };
+
+    const _d3p0 = drawFeederColumn3P;
+    drawFeederColumn3P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+      if (it.kind === 'RCD_2P_RENDER') return window.render2PoleRcdSvg(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, true);
+      const eff = it._rcd2pParent ? buildSynthetic2PRcdFeed(it._rcd2pParent, busY, is1F) : rcdFeed;
+      return _d3p0(it, myIdx, sheet, xLeft, xMid, colW, busY, eff, rcdBusMap, layoutMemo, cols, is1F, earth);
+    };
+
+    const _d1p0 = drawFeederColumn1P;
+    drawFeederColumn1P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+      if (it.kind === 'RCD_2P_RENDER') return window.render2PoleRcdSvg(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, false);
+      const eff = it._rcd2pParent ? buildSynthetic2PRcdFeed(it._rcd2pParent, busY, is1F) : rcdFeed;
+      let colSvg = _d1p0(it, myIdx, sheet, xLeft, xMid, colW, busY, eff, rcdBusMap, layoutMemo, cols, is1F, earth);
+      colSvg = colSvg.replace(/<line x1="[^"]+" y1="156" x2="[^"]+" y2="146" stroke="#000" stroke-width="1\.1"\/>\s*<text x="[^"]+" y="154"[^>]*>[^<]*<\/text>/g, '');
+      if (['PEN_SPLIT', 'EARTH_ONLY', 'FUSE_GPV'].includes(it.kind)) return colSvg;
+
+      const activePhs = is1F ? ['L1'] : (it.kind === 'CTRL_CIRCUIT' ? [it.phases?.[0] || 'L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : (countPolesNum(it.poles) >= 3 ? ['L1','L2','L3'] : ['L1'])));
+      const condCount = activePhs.length;
+      const phaseTag = (!is1F && condCount === 1) ? activePhs[0] : ((!is1F && condCount === 2) ? activePhs.join(',') : '');
+
+      const lineRe = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="\1" y2="([0-9.]+)" stroke="([^"]+)"/g;
+      let bestWire = null, m;
+      while ((m = lineRe.exec(colSvg)) !== null) {
+        const wx = parseFloat(m[1]), wy1 = parseFloat(m[2]), wy2 = parseFloat(m[3]), strk = m[4].toLowerCase();
+        if (strk === '#1d4ed8' || strk === '#16a34a' || strk === cols.COL_N.toLowerCase() || strk === cols.COL_PE.toLowerCase()) continue;
+        const minY = Math.min(wy1, wy2), maxY = Math.max(wy1, wy2);
+        if (maxY - minY < 18) continue;
+        bestWire = { x: wx, y1: minY, y2: maxY };
+        if (minY < 320) break;
+      }
+      if (bestWire) {
+        const slashY = (!eff && bestWire.y1 <= 115 && bestWire.y2 >= 175) ? 152 : Math.round(bestWire.y1 + Math.min(22, (bestWire.y2 - bestWire.y1) * 0.45));
+        colSvg += window.drawNormSlashMarkSvg(bestWire.x, slashY, condCount, phaseTag, '#0f172a');
+      }
+      return colSvg;
+    };
+
+    const _bsvg0 = buildSchematicSvg;
+    buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+      normalizeSheetRcdStates(sheet);
+      const saved = [];
+      const rcd2pMap = new Map();
+      sheet.items.forEach(it => { if (it.kind === 'RCD' && countPolesNum(it.poles) <= 2) rcd2pMap.set(it.id, it); });
+      if (rcd2pMap.size > 0) {
+        sheet.items.forEach(it => {
+          if (rcd2pMap.has(it.id)) {
+            saved.push({ item: it, kind: it.kind, parentRcdId: it.parentRcdId });
+            it.kind = 'RCD_2P_RENDER';
+          } else if (it.parentRcdId && rcd2pMap.has(it.parentRcdId)) {
+            saved.push({ item: it, kind: it.kind, parentRcdId: it.parentRcdId, f: true });
+            it._rcd2pParent = rcd2pMap.get(it.parentRcdId);
+            it.parentRcdId = '';
+          }
+        });
+      }
+      let svg = '';
+      try { svg = _bsvg0(sheet, sheetIdx, totalPages); }
+      finally {
+        saved.forEach(st => { st.item.kind = st.kind; st.item.parentRcdId = st.parentRcdId; if (st.f) delete st.item._rcd2pParent; });
+      }
+
+      if (project.mode === '1P') {
+        const is1F = project.supply?.phaseSystem === '1F_230';
+        const colAreaX = 110, colW = 104;
+        const marks = [];
+        sheet.items.forEach((it, idx) => {
+          const xL = colAreaX + idx * colW, xR = xL + colW;
+          const findVert = () => {
+            const re = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="\1" y2="([0-9.]+)" stroke="([^"]+)"/g;
+            let m;
+            while ((m = re.exec(svg)) !== null) {
+              const x = parseFloat(m[1]), y1 = Math.min(parseFloat(m[2]), parseFloat(m[3])), y2 = Math.max(parseFloat(m[2]), parseFloat(m[3])), st = m[4].toLowerCase();
+              if (x < xL + 4 || x > xR - 4 || st === '#1d4ed8' || st === '#16a34a') continue;
+              if (y1 <= 100 && y2 >= 145) return { x, y1, y2 };
+            }
+            return null;
+          };
+          if (it.kind === 'SPD') {
+            const w = findVert();
+            if (w) {
+              const isDc = String(it.spdSys || '').includes('DC');
+              const cnt = isDc ? 0 : ((is1F || countPolesNum(it.poles) <= 2) ? 1 : 3);
+              if (cnt >= 1) marks.push(window.drawNormSlashMarkSvg(w.x, 152, cnt, (!is1F && cnt === 1) ? (it.phases?.[0] || 'L1') : '', '#0f172a'));
+            }
+          }
+          if (it.kind === 'RCD' && countPolesNum(it.poles) >= 3 && !is1F) {
+            const w = findVert();
+            if (w) marks.push(window.drawNormSlashMarkSvg(w.x, 136, 3, '', '#0f172a'));
+            const hasKids = sheet.items.some((ch, cIdx) => cIdx > idx && ch.parentRcdId === it.id);
+            if (hasKids) {
+              const hRe = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="([0-9.]+)" y2="\2" stroke="([^"]+)"/g;
+              let hm;
+              while ((hm = hRe.exec(svg)) !== null) {
+                const hx1 = parseFloat(hm[1]), hy = parseFloat(hm[2]), hx2 = parseFloat(hm[3]), hst = hm[4].toLowerCase();
+                if (hx1 >= xL && hx1 <= xR && hy >= 210 && hy <= 260 && (hx2 - hx1) > 45 && hst !== '#1d4ed8' && hst !== '#16a34a') {
+                  marks.push(window.drawHorizSlashMarkSvg(Math.min(hx2 - 16, xL + 90), hy, 3));
+                  break;
+                }
+              }
+            }
+          }
+        });
+        if (marks.length) svg = svg.replace('</svg>', `${marks.join('')}</svg>`);
+      }
+      return svg;
+    };
+  })();
+}
+
+/* ============================================================================
+   HLAVNÁ LOGIKA MODULU 17:
+   1. Zvislé a vodorovné "/3" iba pri viacpólových fázach (230V = čistá 1 čiara bez "/1")
+   2. V 1-PÓL schéme pri 3F sústave hore IBA JEDNA fázová zbernica s "/3"
+   3. Pri 230V sústave (1F_230) v 1-PÓL aj 3-PÓL vždy len 1 čistá fázová čiara
+============================================================================ */
+if (!window._hcModule17Applied) {
+  window._hcModule17Applied = true;
+
+  // 1. Zvislá značka na vodiči: "/3" (alebo "/2") pre viac fáz; pre 230V (1 vodič) ŽIADNA šikmá čiarka ani "1"!
+  window.drawNormSlashMarkSvg = function(x, y, countNum, phaseLabel = '', phaseCol = '#0f172a') {
+    const is1F = project.supply?.phaseSystem === '1F_230';
+    if (is1F) return ''; // Pri 230V sústave vždy len čistá 1 čiara bez akýchkoľvek značiek!
+    const xN = Number(x), yN = Number(y);
+
+    if (Number(countNum) <= 1) {
+      // 230V okruh v 3F rozvádzači: žiadne "/1", iba malý popis fázy (L1 / L2 / L3) vedľa vodiča
+      if (!phaseLabel) return '';
+      return `<text x="${(xN - 4.5).toFixed(1)}" y="${(yN + 2.5).toFixed(1)}" font-size="6.8" font-weight="800" fill="${phaseCol}" text-anchor="end">${escSvg(phaseLabel)}</text>`;
+    }
+
+    // Viacfázový (3P -> "/3", 2F -> "/2"): presne rovnaký štýl šikmej čiary a čísla ako na QM1!
+    let out = `<line x1="${(xN - 4.8).toFixed(1)}" y1="${(yN + 4.8).toFixed(1)}" x2="${(xN + 4.8).toFixed(1)}" y2="${(yN - 4.8).toFixed(1)}" stroke="#000000" stroke-width="1.3"/>`;
+    out += `<text x="${(xN + 6.2).toFixed(1)}" y="${(yN + 3.4).toFixed(1)}" font-size="8.5" font-weight="900" fill="#000000">${countNum}</text>`;
+    if (phaseLabel) {
+      out += `<text x="${(xN - 5.8).toFixed(1)}" y="${(yN + 3.0).toFixed(1)}" font-size="6.8" font-weight="800" fill="${phaseCol}" text-anchor="end">${escSvg(phaseLabel)}</text>`;
+    }
+    return out;
+  };
+
+  // 2. Vodorovná značka "/3" na zbernici a podzbernici v 1-PÓL schéme
+  window.drawHorizSlashMarkSvg = function(x, y, countNum, putNumberBelow = false) {
+    if (project.supply?.phaseSystem === '1F_230' || Number(countNum) <= 1) return '';
+    const xN = Number(x), yN = Number(y);
+    const slash = `<line x1="${(xN - 4.8).toFixed(1)}" y1="${(yN + 5.6).toFixed(1)}" x2="${(xN + 4.8).toFixed(1)}" y2="${(yN - 5.6).toFixed(1)}" stroke="#000000" stroke-width="1.35"/>`;
+    const numY = putNumberBelow ? (yN + 9.2) : (yN - 4.2);
+    const numX = putNumberBelow ? (xN + 5.8) : (xN + 4.5);
+    return slash + `<text x="${numX.toFixed(1)}" y="${numY.toFixed(1)}" font-size="8.5" font-weight="900" fill="#000000">${countNum}</text>`;
+  };
+
+  // 3. Vykreslenie 2P prúdového chrániča: v 1-PÓL schéme sa napája do JEDNEJ hornej fázovej zbernice (busY.L1), v 3-PÓL do vybranej fázy L1/L2/L3!
+  window.render2PoleRcdSvg = function(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, is3PMode) {
+    let s = [];
+    const colAreaX = 110;
+    const phs = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : ['L1']);
+    const useN = (earth !== 'TN-C' && earth !== 'IT') && (it.hasN !== false);
+    const twoPhasesNoN = !useN && phs.length === 2 && !is1F;
+
+    const p1 = phs[0] || 'L1';
+    const p1Col = (!is3PMode || is1F) ? cols.COL_L1 : (p1 === 'L1' ? cols.COL_L1 : (p1 === 'L2' ? cols.COL_L2 : cols.COL_L3));
+    const p1BusY = (!is3PMode || is1F) ? busY.L1 : (busY[p1] || busY.L1);
+
+    // V 1-PÓL režime pri 2F bez N je chránič kreslený jednou čiarou so značkou "/2"; pri 1F+N má fázový vodič + N vodič
+    const drawSecondPoleWire = is3PMode ? Boolean(twoPhasesNoN || useN) : Boolean(useN);
+    const p2 = twoPhasesNoN ? (phs[1] || 'L2') : (useN ? 'N' : null);
+    const p2Col = twoPhasesNoN
+      ? (p2 === 'L1' ? cols.COL_L1 : (p2 === 'L2' ? cols.COL_L2 : cols.COL_L3))
+      : cols.COL_N;
+    const p2BusY = twoPhasesNoN ? (busY[p2] || busY.L2) : busY.N;
+
+    const px = drawSecondPoleWire ? (xMid - 6) : xMid;
+    const nx = drawSecondPoleWire ? (xMid + 10) : px;
+    const topSwY = 160, botSwY = 188, ringY = 201, subBusLy = 232, subBusNy = 244;
+
+    let maxChildIdx = -1;
+    sheet.items.forEach((ch, cIdx) => {
+      if ((ch._rcd2pParent && ch._rcd2pParent.id === it.id) || ch.parentRcdId === it.id) {
+        if (cIdx > maxChildIdx) maxChildIdx = cIdx;
+      }
+    });
+    const hasChildren = maxChildIdx > myIdx;
+    const directBottomOut = !hasChildren && it.term && it.term !== '-' && it.term !== '';
+
+    s.push(`<circle cx="${px}" cy="${p1BusY}" r="3.0" fill="${p1Col}"/>`);
+    s.push(`<line x1="${px}" y1="${p1BusY}" x2="${px}" y2="${topSwY}" stroke="${p1Col}" stroke-width="1.5"/>`);
+
+    if (drawSecondPoleWire) {
+      s.push(`<circle cx="${nx}" cy="${p2BusY}" r="2.9" fill="${p2Col}"/>`);
+      s.push(`<line x1="${nx}" y1="${p2BusY}" x2="${nx}" y2="${topSwY}" stroke="${p2Col}" stroke-width="1.45"/>`);
+    }
+
+    if (!is3PMode && !is1F) {
+      if (twoPhasesNoN) s.push(window.drawNormSlashMarkSvg(px, 136, 2, `${p1},${p2}`, '#0f172a'));
+      else s.push(window.drawNormSlashMarkSvg(px, 136, 1, p1, '#0f172a'));
+    }
+
+    s.push(`<circle cx="${px}" cy="${topSwY}" r="2.1" fill="#000"/>`);
+    s.push(`<line x1="${px}" y1="${botSwY}" x2="${px - 4.5}" y2="${topSwY + 2}" stroke="${p1Col}" stroke-width="1.65"/>`);
+    if (drawSecondPoleWire) {
+      s.push(`<circle cx="${nx}" cy="${topSwY}" r="2.1" fill="${p2Col}"/>`);
+      s.push(`<line x1="${nx}" y1="${botSwY}" x2="${nx - 4.5}" y2="${topSwY + 2}" stroke="${p2Col}" stroke-width="1.55"/>`);
+      s.push(`<line x1="${px - 10}" y1="${topSwY + 14}" x2="${nx - 2}" y2="${topSwY + 14}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+    } else {
+      s.push(`<line x1="${px - 10}" y1="${topSwY + 14}" x2="${px - 2}" y2="${topSwY + 14}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+    }
+
+    s.push(`<rect x="${px - 22}" y="${topSwY + 8}" width="12" height="12" rx="1.5" fill="#fff" stroke="#0f172a" stroke-width="1.1"/>`);
+    s.push(`<text x="${px - 16}" y="${topSwY + 17}" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">T</text>`);
+
+    const ringCx = drawSecondPoleWire ? ((px + nx) / 2) : px;
+    const ringRx = drawSecondPoleWire ? 14 : 7.5;
+    s.push(`<line x1="${px}" y1="${botSwY}" x2="${px}" y2="${subBusLy}" stroke="${p1Col}" stroke-width="1.5"/>`);
+    if (drawSecondPoleWire) s.push(`<line x1="${nx}" y1="${botSwY}" x2="${nx}" y2="${subBusNy}" stroke="${p2Col}" stroke-width="1.45"/>`);
+    s.push(`<ellipse cx="${ringCx}" cy="${ringY}" rx="${ringRx}" ry="4.5" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+    s.push(`<line x1="${ringCx - ringRx}" y1="${ringY}" x2="${px - 16}" y2="${ringY}" stroke="#0f172a" stroke-width="0.9"/>`);
+    s.push(`<line x1="${px - 16}" y1="${ringY}" x2="${px - 16}" y2="${topSwY + 20}" stroke="#0f172a" stroke-width="0.9"/>`);
+
+    const rType = String(it.rcdType || 'A').split(' ')[0];
+    const wiringBadge = is1F ? (useN ? 'L+N' : 'L') : (useN ? `${p1}+N` : phs.join('+'));
+    s.push(`<text x="${px - 25}" y="${topSwY + 5}" font-size="8.8" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.tag)}</text>`);
+    s.push(`<text x="${px - 25}" y="${topSwY + 15}" font-size="7.4" font-weight="700" fill="#0f172a" text-anchor="end">${it.current || 40}A / ${escSvg(it.sens || '30mA')}</text>`);
+    s.push(`<text x="${px - 25}" y="${topSwY + 25}" font-size="7.1" font-weight="800" fill="#047857" text-anchor="end">2P (${escSvg(wiringBadge)}) • ${escSvg(rType)}</text>`);
+
+    if (directBottomOut) {
+      s.push(`<line x1="${px}" y1="${subBusLy}" x2="${px}" y2="470" stroke="${p1Col}" stroke-width="1.5"/>`);
+      s.push(`<circle cx="${px}" cy="474" r="3.1" fill="#fff" stroke="${p1Col}" stroke-width="1.3"/>`);
+      if (drawSecondPoleWire) {
+        s.push(`<line x1="${nx}" y1="${subBusNy}" x2="${nx}" y2="470" stroke="${p2Col}" stroke-width="1.45"/>`);
+        s.push(`<circle cx="${nx}" cy="474" r="3.1" fill="#fff" stroke="${p2Col}" stroke-width="1.3"/>`);
+      }
+      if (it.hasPE) {
+        const pex = (drawSecondPoleWire ? nx : px) + 12;
+        s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.9" fill="${cols.COL_PE}"/>`);
+        s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
+        s.push(`<circle cx="${pex}" cy="474" r="3.1" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
+      }
+      s.push(`<text x="${px - 5}" y="477" font-size="7.6" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`);
+      return s.join('');
+    }
+
+    const busEndX = hasChildren ? (colAreaX + maxChildIdx * colW + colW / 2 + 24) : (xMid + 38);
+    const lBusLabel = is1F ? `L(${it.tag})` : `${twoPhasesNoN && !is3PMode ? phs.join(',') : p1}(${it.tag})`;
+    s.push(`<circle cx="${px}" cy="${subBusLy}" r="2.7" fill="${p1Col}"/>`);
+    s.push(`<line x1="${px}" y1="${subBusLy}" x2="${busEndX}" y2="${subBusLy}" stroke="${p1Col}" stroke-width="1.75"/>`);
+    s.push(`<text x="${busEndX + 3}" y="${subBusLy + 3}" font-size="7.1" font-weight="800" fill="${p1Col}">${escSvg(lBusLabel)}</text>`);
+    if (!is3PMode && twoPhasesNoN) {
+      s.push(window.drawHorizSlashMarkSvg(Math.min(busEndX - 14, xLeft + 88), subBusLy, 2, false));
+    }
+
+    if (drawSecondPoleWire) {
+      s.push(`<circle cx="${nx}" cy="${subBusNy}" r="2.7" fill="${p2Col}"/>`);
+      s.push(`<line x1="${nx}" y1="${subBusNy}" x2="${busEndX}" y2="${subBusNy}" stroke="${p2Col}" stroke-width="1.65"/>`);
+      s.push(`<text x="${busEndX + 3}" y="${subBusNy + 3}" font-size="7.1" font-weight="800" fill="${p2Col}">${escSvg(p2)}(${escSvg(it.tag)})</text>`);
+    }
+    return s.join('');
+  };
+
+  // 4. Prísna normalizácia pri 230V sústave (1F_230): v 1-PÓL aj 3-PÓL vždy len 1 fáza L (žiadne 3P/4P čiary)
+  function normalizeSheetFor230VSystem(sheet) {
+    if (!sheet || !Array.isArray(sheet.items)) return;
+    if (project.supply?.phaseSystem !== '1F_230') return;
+    const splitIdx = typeof getSheetPenSplitIndex === 'function' ? getSheetPenSplitIndex(sheet) : -1;
+
+    sheet.items.forEach((it, idx) => {
+      if (['PEN_SPLIT', 'EARTH_ONLY', 'FUSE_GPV'].includes(it.kind)) return;
+      it.phases = ['L1'];
+      const inTncZone = sheet.earthing === 'TN-C' || (sheet.earthing === 'TN-C-S' && splitIdx >= 0 && idx < splitIdx);
+
+      if (it.isIncoming) {
+        it.poles = inTncZone ? '1P' : (it.nThroughPole ? '2P' : '1P');
+      } else if (it.kind === 'SPD' && !String(it.spdSys || '').includes('DC')) {
+        if (countPolesNum(it.poles) > 2) {
+          it.poles = inTncZone ? '1P' : '2P';
+          it.spdSys = inTncZone ? '1F TN-C (1+0)' : '1F TN-S (1+1)';
+        }
+      } else if (it.kind === 'RCD') {
+        it.poles = '2P';
+      } else if (it.poles === '3P') {
+        it.poles = '1P';
+      } else if (it.poles === '4P' || it.poles === '3P+N') {
+        it.poles = inTncZone ? '1P' : '2P';
+      }
+      it.typeLabel = autoModelByBrand(it);
+      it.rating = formatRatingShort(it);
+    });
+  }
+
+  // 5. Potlačenie šikmých značiek na zrušených zberniciach L2 (76) a L3 (90) v 1-PÓL + 3F režime
+  const _origHorizSymM17 = drawHorizConductorSymbol;
+  drawHorizConductorSymbol = function(x, y, kind, color) {
+    const is1F = project.supply?.phaseSystem === '1F_230';
+    if (project.mode === '1P' && !is1F && kind === 'L') {
+      // Hnedá L2 (76) a sivá L3 (90) v 1-PÓL neexistujú; na hornej čiernej zbernici (62) kreslíme čisté "/3"
+      return '';
+    }
+    return _origHorizSymM17(x, y, kind, color);
+  };
+
+  // 6. V 1-PÓL režime pripoj všetky priame vývody na JEDNU hornú čiernu fázovú zbernicu (busY.L1 = 62)
+  //    a pri 3P vývodoch doplň "/3" aj na spodný vývodový vodič ku svorke -X!
+  const _prevDraw1PM17 = drawFeederColumn1P;
+  drawFeederColumn1P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+    const singleLineBusY = !is1F ? { ...busY, L2: busY.L1, L3: busY.L1 } : busY;
+    const singleLineCols = !is1F ? { ...cols, COL_L2: cols.COL_L1, COL_L3: cols.COL_L1 } : cols;
+
+    let colSvg = _prevDraw1PM17(it, myIdx, sheet, xLeft, xMid, colW, singleLineBusY, rcdFeed, rcdBusMap, layoutMemo, singleLineCols, is1F, earth);
+
+    // Ak ide o 3P (alebo 2F) vývod v 3F sústave so spodnou svorkou -X, označ "/3" aj na vývodovom vodiči dole!
+    if (!is1F && !['PEN_SPLIT', 'EARTH_ONLY', 'FUSE_GPV', 'RCD_2P_RENDER', 'CTRL_CIRCUIT'].includes(it.kind)) {
+      const phCnt = Array.isArray(it.phases) && it.phases.length ? it.phases.length : (countPolesNum(it.poles) >= 3 ? 3 : 1);
+      if (phCnt >= 2 && typeof hasBottomTerminalOutput === 'function' && hasBottomTerminalOutput(it, sheet)) {
+        const botLineRe = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="\1" y2="470" stroke="([^"]+)"/g;
+        let m;
+        while ((m = botLineRe.exec(colSvg)) !== null) {
+          const st = m[3].toLowerCase();
+          if (st === '#1d4ed8' || st === '#16a34a' || st === cols.COL_N.toLowerCase() || st === cols.COL_PE.toLowerCase()) continue;
+          colSvg += window.drawNormSlashMarkSvg(parseFloat(m[1]), 432, phCnt, '', '#0f172a');
+          break;
+        }
+      }
+    }
+    return colSvg;
+  };
+
+  // 7. Hlavný prívod QM1 v 1-PÓL režime: pri 3F sústave doplň "/3" aj nad spodnú svorku X00; pri 230V odstráň prípadné "/3"
+  const _prevIncomingM17 = drawIncomingColumn;
+  drawIncomingColumn = function(it, xLeft, xMid, colW, busY, inWireX, cols, is1F, earth, is3P) {
+    const effBusY = (!is3P && !is1F) ? { ...busY, L2: busY.L1, L3: busY.L1 } : busY;
+    let inSvg = _prevIncomingM17(it, xLeft, xMid, colW, effBusY, inWireX, cols, is1F, earth, is3P);
+
+    if (is1F) {
+      // V 230V sústave garantuj čistú 1 čiaru bez šikmého preškrtnutia a čísla
+      inSvg = inSvg.replace(/<line x1="[^"]+" y1="15[0-9.]*" x2="[^"]+" y2="14[0-9.]*" stroke="#000"[^/]*\/>\s*<text[^>]*>\s*[13]\s*<\/text>/g, '');
+    } else if (!is3P) {
+      // V 3F sústave + 1-PÓL schéme doplň "/3" aj na prívodný úsek nad svorkou X00 (y=432)
+      const botRe = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="\1" y2="4[67][0-9.]*" stroke="([^"]+)"/g;
+      let m;
+      while ((m = botRe.exec(inSvg)) !== null) {
+        const st = m[3].toLowerCase();
+        if (st === '#1d4ed8' || st === '#16a34a') continue;
+        inSvg += window.drawNormSlashMarkSvg(parseFloat(m[1]), 432, 3, '', '#0f172a');
+        break;
+      }
+    }
+    return inSvg;
+  };
+
+  // 8. Finálne vyčistenie zberníc vo výkrese: v 1-PÓL + 3F nechaj HORE IBA JEDNU čiernu fázovú zbernicu so značkou "/3"!
+  const _prevBuildSvgM17 = buildSchematicSvg;
+  buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+    normalizeSheetFor230VSystem(sheet);
+    if (typeof normalizeSheetRcdStates === 'function') normalizeSheetRcdStates(sheet);
+
+    let svg = _prevBuildSvgM17(sheet, sheetIdx, totalPages);
+    const is1F = project.supply?.phaseSystem === '1F_230';
+
+    if (project.mode === '1P' && !is1F) {
+      // a) Odstráň vodorovnú hnedú zbernicu L2 (y=76) a sivú zbernicu L3 (y=90)
+      svg = svg.replace(/<line\b[^>]*\by1="76"[^>]*\bx2="114\d"[^>]*\by2="76"[^>]*\/>/g, '');
+      svg = svg.replace(/<line\b[^>]*\by1="90"[^>]*\bx2="114\d"[^>]*\by2="90"[^>]*\/>/g, '');
+
+      // b) Odstráň pravé popisy L2 a L3 a premenuj pravý popis L1 na "L1–L3"
+      svg = svg.replace(/<text\b[^>]*\bx="114\d(?:\.\d+)?"[^>]*>\s*L2\s*<\/text>/g, '');
+      svg = svg.replace(/<text\b[^>]*\bx="114\d(?:\.\d+)?"[^>]*>\s*L3\s*<\/text>/g, '');
+      svg = svg.replace(/<text(\b[^>]*\bx="114\d(?:\.\d+)?"[^>]*)>\s*L1\s*<\/text>/g, '<text$1>L1–L3</text>');
+
+      // c) Osadiť normové značky "/3" priamo na tú jednu vodorovnú fázovú zbernicu (y=62) mimo zvislých odbočení
+      const l1BusMatch = svg.match(/<line\b[^>]*\bx1="([0-9.]+)"\s+y1="62"\s+x2="114\d"\s+y2="62"/);
+      const busStartX = l1BusMatch ? parseFloat(l1BusMatch[1]) : 90;
+      const markX1 = Math.max(busStartX + 34, 226); // voľné medzistĺpcové miesto vľavo
+      let busMarks = window.drawHorizSlashMarkSvg(markX1, 62, 3, true);
+      if (sheet.items.length >= 5) {
+        busMarks += window.drawHorizSlashMarkSvg(746, 62, 3, true); // druhé "/3" v pravej časti zbernice
+      }
+      svg = svg.replace('</svg>', `${busMarks}</svg>`);
+    }
+
+    return svg;
+  };
+}
+
+// Okamžité prekreslenie otvoreného projektu
+if (typeof project !== 'undefined' && project?.sheets) {
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    if (typeof renderNoarkCatalog === 'function') renderNoarkCatalog();
+    renderAll();
+  }
+}
 </script>
 </body>
 </html>
+
 
 
   
