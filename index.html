@@ -8784,8 +8784,830 @@ renderCanvas = function() {
 if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   injectIcoControlsIntoActiveStage();
 }
+/* ============================================================================
+   16. MODUL: 2-PÓLOVÝ PRÚDOVÝ CHRÁNIČ (VÝBER FÁZY L1/L2/L3 + N PODĽA POTREBY)
+       V 3-PÓL AJ 1-PÓL SCHÉME + PRESNÉ NORMOVÉ ZNAČENIE "/1, /2, /3" NA VŠETKÝCH
+       PRVKOCH JEDNOPÓLOVEJ SCHÉMY (AKO PRI HLAVNOM PRÍVODE)
+============================================================================ */
+(function initModule16CatalogAndStyles() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-rcd2p-panel {
+      background: #0f172a;
+      border: 1.5px solid #10b981;
+      border-radius: 7px;
+      padding: 9px 10px;
+      margin-bottom: 10px;
+    }
+    .hc-ph-btn-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin-top: 4px;
+    }
+    .hc-ph-pick-btn {
+      padding: 5px 6px;
+      border-radius: 5px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+    }
+    .hc-ph-pick-btn.active {
+      background: #10b981;
+      color: #0f172a;
+      border-color: #34d399;
+    }
+  `;
+  document.head.appendChild(st);
+
+  // Pridaj do katalógu aj priamu položku 2P chrániča (1F + N), aby sa dal vložiť na 1 klik
+  if (typeof BASE_CATALOG !== 'undefined' && !BASE_CATALOG.some(x => x.catId === 'RCD-2P-1FN')) {
+    const rcd4Idx = BASE_CATALOG.findIndex(x => x.kind === 'RCD');
+    const rcd2Entry = {
+      catId: 'RCD-2P-1FN',
+      defBrand: 'NOARK',
+      group: 'RCD',
+      kind: 'RCD',
+      title: '🟢 Prúdový chránič 2P (1F + N • výber fázy L1/L2/L3)',
+      desc: '2P (1-fázový + N podľa potreby) • 16A, 25A, 40A, 63A • 30mA / 100mA • Typ A, AC, F',
+      polesOpts: ['2P', '4P'],
+      currents: [16, 25, 40, 63, 80],
+      rcdTypes: ['A', 'AC', 'F', 'G (10mA)', 'S (selektívny)'],
+      sensOpts: ['30mA', '10mA', '100mA', '300mA'],
+      defPoles: '2P',
+      defI: 40,
+      defRcdType: 'A',
+      defSens: '30mA',
+      tePerPole: 1,
+      pvPerPoleBase: 0.45,
+      pvFactor: 0.032
+    };
+    if (rcd4Idx >= 0) BASE_CATALOG.splice(rcd4Idx + 1, 0, rcd2Entry);
+    else BASE_CATALOG.push(rcd2Entry);
+  }
+})();
+
+function is2PoleRcdItem(it) {
+  if (!it) return false;
+  if (it.kind !== 'RCD' && it.kind !== 'RCD_2P_RENDER') return false;
+  return countPolesNum(it.poles) <= 2;
+}
+
+/* Zosúladenie stavu 2P vs 4P chrániča a fáz jeho podradených vývodov na liste */
+function normalizeSheetRcdStates(sheet) {
+  if (!sheet || !Array.isArray(sheet.items)) return;
+  const is1F = project.supply?.phaseSystem === '1F_230';
+  const earth = sheet.earthing || project.supply?.earthing || 'TN-S';
+
+  sheet.items.forEach(it => {
+    if (it.kind !== 'RCD') return;
+    if (is1F) {
+      it.poles = '2P';
+      it.phases = ['L1'];
+      if (it.hasN === undefined) it.hasN = (earth !== 'TN-C' && earth !== 'IT');
+      it.nThroughPole = Boolean(it.hasN);
+    } else if (countPolesNum(it.poles) <= 2) {
+      it.poles = '2P';
+      if (it.hasN === undefined) it.hasN = (earth !== 'TN-C' && earth !== 'IT');
+      it.nThroughPole = Boolean(it.hasN);
+
+      if (it.hasN) {
+        // Klasický 2P chránič (1 vybraná fáza L1/L2/L3 + N)
+        const chosenPh = (Array.isArray(it.phases) && ['L1', 'L2', 'L3'].includes(it.phases[0])) ? it.phases[0] : 'L1';
+        it.phases = [chosenPh];
+      } else {
+        // 2P chránič bez N (1 fáza alebo 2 fázy L1+L2 podľa výberu)
+        const validPhs = (Array.isArray(it.phases) ? it.phases : ['L1']).filter(p => ['L1', 'L2', 'L3'].includes(p));
+        it.phases = validPhs.length ? validPhs.slice(0, 2) : ['L1'];
+      }
+    } else {
+      // Klasický 4P chránič (L1 + L2 + L3 + N)
+      it.poles = '4P';
+      it.phases = ['L1', 'L2', 'L3'];
+      it.hasN = (earth !== 'TN-C' && earth !== 'IT');
+      it.nThroughPole = Boolean(it.hasN);
+    }
+    it.typeLabel = autoModelByBrand(it);
+    it.rating = formatRatingShort(it);
+
+    // Ak ide o 2P chránič s 1 napájacou fázou, všetky 1P/2P ističe pod ním musia ísť z tej istej fázy!
+    if (!is1F && countPolesNum(it.poles) <= 2 && it.phases.length === 1) {
+      const rcdPhase = it.phases[0];
+      sheet.items.forEach(ch => {
+        if (ch.parentRcdId === it.id && countPolesNum(ch.poles) < 3) {
+          ch.phases = [rcdPhase];
+          // Zjednoť fázu aj na prípadných zreťazených stĺpcoch (stýkač / elektromer za ističom)
+          sheet.items.forEach(sub => {
+            if (typeof getChainRootItem === 'function') {
+              const root = getChainRootItem(sub, sheet);
+              if (root && root.id === ch.id && sub.id !== ch.id) sub.phases = [rcdPhase];
+            }
+          });
+        }
+      });
+    }
+  });
+}
+
+/* Oprava modelového označenia a popisu pre 2P vs 4P RCD (v kusovníku aj v tabuľke pod schémou) */
+const _prevAutoModelM16 = autoModelByBrand;
+autoModelByBrand = function(it) {
+  if (it.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+  if (it.kind === 'RCD' || it.kind === 'RCD_2P_RENDER') {
+    const tmp = { ...it, kind: 'RCD' };
+    let base = _prevAutoModelM16(tmp);
+    const pStr = countPolesNum(it.poles) <= 2 ? '2P' : '4P';
+    if (/4P|2P|\/4\/|\/2\//.test(base)) {
+      base = base.replace(/\b4P\b/g, pStr).replace(/\b2P\b/g, pStr);
+      if (pStr === '2P') base = base.replace(/\/4\//g, '/2/');
+      if (pStr === '4P') base = base.replace(/\/2\//g, '/4/');
+      return base;
+    }
+    return `${base} (${pStr})`;
+  }
+  return _prevAutoModelM16(it);
+};
+
+const _prevFormatRatingM16 = formatRatingShort;
+formatRatingShort = function(it) {
+  if (it.customRatingLine && it.customRatingLine.trim() !== '') return it.customRatingLine.trim();
+  if (it.kind === 'RCD' || it.kind === 'RCD_2P_RENDER') {
+    const pStr = countPolesNum(it.poles) <= 2 ? '2P' : '4P';
+    const sens = it.sens || '30mA';
+    const rType = String(it.rcdType || 'A').split(' ')[0];
+    return `${it.current || 40}A/${pStr} ${sens} (${rType})`;
+  }
+  return _prevFormatRatingM16(it);
+};
+
+const _prevCalcTeM16 = calcItemTe;
+calcItemTe = function(it) {
+  if (it.kind === 'RCD' || it.kind === 'RCD_2P_RENDER') {
+    return countPolesNum(it.poles) <= 2 ? 2 : 4;
+  }
+  return _prevCalcTeM16(it);
+};
+
+/* Oprava vkladania z katalógu: aby Modul 12B neprepísal 2P chránič späť na 4P na TN-C-S liste! */
+const _prevInsertM16 = insertNoarkItem;
+insertNoarkItem = function(catId) {
+  const catObj = (typeof BASE_CATALOG !== 'undefined') ? BASE_CATALOG.find(x => x.catId === catId) : null;
+  const wants2PRcd = catObj && catObj.kind === 'RCD' && catObj.defPoles === '2P';
+  const beforeIds = new Set(project.sheets.flatMap(s => s.items.map(x => x.id)));
+
+  _prevInsertM16(catId);
+
+  const sh = getActiveSheet();
+  const added = sh?.items.find(x => !beforeIds.has(x.id));
+  if (added && wants2PRcd) {
+    added.poles = '2P';
+    added.hasN = (sh.earthing !== 'TN-C' && sh.earthing !== 'IT');
+    added.nThroughPole = Boolean(added.hasN);
+    if (project.supply.phaseSystem !== '1F_230') {
+      const st = typeof analyzePhasesAndRcdProtection === 'function' ? analyzePhasesAndRcdProtection(project) : null;
+      const bestPh = st
+        ? ['L1', 'L2', 'L3'].reduce((b, p) => (st.rawSum[p] < st.rawSum[b] ? p : b), 'L1')
+        : 'L1';
+      added.phases = [bestPh];
+    } else {
+      added.phases = ['L1'];
+    }
+    normalizeSheetRcdStates(sh);
+    saveLocal();
+    renderAll();
+  }
+};
+
+/* ============================================================================
+   1. PRAVÝ PANEL (ÚPRAVA PRVKU): PREPÍNAČ 2P / 4P, VÝBER FÁZY L1/L2/L3 A VODIČA N
+============================================================================ */
+function setRcdPolesMode(polesVal) {
+  const found = findSelectedItem();
+  if (!found || found.item.kind !== 'RCD') return;
+  const it = found.item;
+  const is1F = project.supply.phaseSystem === '1F_230';
+  it.poles = is1F ? '2P' : polesVal;
+  if (it.poles === '2P') {
+    const firstPh = (Array.isArray(it.phases) && ['L1', 'L2', 'L3'].includes(it.phases[0])) ? it.phases[0] : 'L1';
+    it.phases = [firstPh];
+    if (it.hasN === undefined) it.hasN = true;
+    it.nThroughPole = Boolean(it.hasN);
+  } else {
+    it.phases = ['L1', 'L2', 'L3'];
+    it.hasN = (found.sheet.earthing !== 'TN-C' && found.sheet.earthing !== 'IT');
+    it.nThroughPole = Boolean(it.hasN);
+  }
+  normalizeSheetRcdStates(found.sheet);
+  saveLocal();
+  renderAll();
+}
+
+function setRcdSinglePhase(ph) {
+  const found = findSelectedItem();
+  if (!found || found.item.kind !== 'RCD') return;
+  found.item.poles = '2P';
+  found.item.phases = [ph];
+  normalizeSheetRcdStates(found.sheet);
+  saveLocal();
+  renderAll();
+}
+
+function setRcdTwoPhasePair(p1, p2) {
+  const found = findSelectedItem();
+  if (!found || found.item.kind !== 'RCD') return;
+  found.item.poles = '2P';
+  found.item.hasN = false;
+  found.item.nThroughPole = false;
+  found.item.phases = [p1, p2];
+  normalizeSheetRcdStates(found.sheet);
+  saveLocal();
+  renderAll();
+}
+
+function toggleRcdNeutralWire(checked) {
+  const found = findSelectedItem();
+  if (!found || found.item.kind !== 'RCD') return;
+  found.item.hasN = Boolean(checked);
+  found.item.nThroughPole = Boolean(checked);
+  if (checked && found.item.phases?.length > 1 && countPolesNum(found.item.poles) <= 2) {
+    found.item.phases = [found.item.phases[0] || 'L1'];
+  }
+  normalizeSheetRcdStates(found.sheet);
+  saveLocal();
+  renderAll();
+}
+
+const _prevRenderInspectorM16 = renderInspector;
+renderInspector = function() {
+  const foundBefore = findSelectedItem();
+  if (foundBefore?.sheet) normalizeSheetRcdStates(foundBefore.sheet);
+
+  _prevRenderInspectorM16();
+
+  const found = findSelectedItem();
+  if (!found) return;
+  const it = found.item;
+  const box = document.getElementById('rightTabEdit');
+  if (!box) return;
+
+  // A) Ak je vybraný PRÚDOVÝ CHRÁNIČ (RCD), vlož hore jasný panel pre 2P vs 4P, výber fázy L1/L2/L3 a N podľa potreby
+  if (it.kind === 'RCD' && !document.getElementById('hcRcdModeConfigBox')) {
+    const is1F = project.supply.phaseSystem === '1F_230';
+    const is2P = countPolesNum(it.poles) <= 2;
+    const curPh = it.phases?.[0] || 'L1';
+    const curPair = (it.phases || []).join('+');
+
+    // Napoj aj existujúci roletkový select "Počet pólov" v inšpektore, ak ho používateľ zmení
+    box.querySelectorAll('select').forEach(sel => {
+      const optsTxt = Array.from(sel.options).map(o => o.value).join(',');
+      if ((optsTxt.includes('2P') && optsTxt.includes('4P')) && !sel.dataset.hcRcdHooked) {
+        sel.dataset.hcRcdHooked = '1';
+        sel.value = is2P ? '2P' : '4P';
+        sel.addEventListener('change', (e) => {
+          e.stopImmediatePropagation();
+          setRcdPolesMode(e.target.value);
+        }, true);
+      }
+    });
+
+    const panel = document.createElement('div');
+    panel.id = 'hcRcdModeConfigBox';
+    panel.className = 'hc-rcd2p-panel';
+    panel.innerHTML = `
+      <div style="font-size:11px;font-weight:900;color:#6ee7b7;margin-bottom:6px;">
+        ⚡ ZAPOJENIE PRÚDOVÉHO CHRÁNIČA (${esc(it.tag)})
+      </div>
+      ${!is1F ? `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;">
+          <button type="button" class="hc-ph-pick-btn ${is2P ? 'active' : ''}" onclick="setRcdPolesMode('2P')">
+            2-PÓL (1 fáza + N)
+          </button>
+          <button type="button" class="hc-ph-pick-btn ${!is2P ? 'active' : ''}" onclick="setRcdPolesMode('4P')">
+            4-PÓL (Klasika 3F+N)
+          </button>
+        </div>
+      ` : ''}
+
+      ${is2P && !is1F ? `
+        <div style="font-size:10.5px;color:#cbd5e1;font-weight:700;">Z ktorej fázy je 2P chránič napájaný:</div>
+        <div class="hc-ph-btn-group">
+          <button type="button" class="hc-ph-pick-btn ${it.phases.length === 1 && curPh === 'L1' ? 'active' : ''}" onclick="setRcdSinglePhase('L1')">⚫ Fáza L1</button>
+          <button type="button" class="hc-ph-pick-btn ${it.phases.length === 1 && curPh === 'L2' ? 'active' : ''}" onclick="setRcdSinglePhase('L2')">🟤 Fáza L2</button>
+          <button type="button" class="hc-ph-pick-btn ${it.phases.length === 1 && curPh === 'L3' ? 'active' : ''}" onclick="setRcdSinglePhase('L3')">🔵 Fáza L3</button>
+        </div>
+      ` : ''}
+
+      ${is2P ? `
+        <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:11px;color:#f8fafc;cursor:pointer;">
+          <input type="checkbox" ${it.hasN !== false ? 'checked' : ''} onchange="toggleRcdNeutralWire(this.checked)" style="width:auto;" />
+          <span><strong>Vodič N cez 2. pól chrániča</strong> (podľa potreby)</span>
+        </label>
+        ${!is1F && it.hasN === false ? `
+          <div style="margin-top:6px;font-size:10px;color:#94a3b8;">Voliteľne 2 fázy bez N (400 V):</div>
+          <div class="hc-ph-btn-group">
+            <button type="button" class="hc-ph-pick-btn ${curPair === 'L1+L2' ? 'active' : ''}" onclick="setRcdTwoPhasePair('L1','L2')">L1 + L2</button>
+            <button type="button" class="hc-ph-pick-btn ${curPair === 'L2+L3' ? 'active' : ''}" onclick="setRcdTwoPhasePair('L2','L3')">L2 + L3</button>
+            <button type="button" class="hc-ph-pick-btn ${curPair === 'L1+L3' ? 'active' : ''}" onclick="setRcdTwoPhasePair('L1','L3')">L1 + L3</button>
+          </div>
+        ` : ''}
+        <div style="font-size:9.8px;color:#94a3b8;margin-top:5px;line-height:1.35;">
+          Podradené ističe priradené pod <strong>${esc(it.tag)}</strong> automaticky preberajú fázu <strong>${esc(it.phases.join('+'))}</strong> a vodič N si pripájajú podľa potreby.
+        </div>
+      ` : `
+        <div style="font-size:10px;color:#94a3b8;line-height:1.35;">
+          Klasický 4-pólový chránič napája podzbernicu <strong>L1, L2, L3 + N</strong> pre 1-fázové aj 3-fázové vývody.
+        </div>
+      `}
+    `;
+
+    const secTitle = box.querySelector('.section-title');
+    if (secTitle) secTitle.insertAdjacentElement('afterend', panel);
+    else box.insertAdjacentElement('afterbegin', panel);
+  }
+};
+
+/* Vylepšenie automatického rozloženia fáz L1-L2-L3 (Modul 11) + Legendy dverí pre 2P chrániče */
+if (typeof autoBalancePhasesAllSheets === 'function') {
+  autoBalancePhasesAllSheets = function() {
+    if (project.supply.phaseSystem === '1F_230') {
+      alert('Rozvádzač je nastavený ako 1-fázový (230 V). Pre rozloženie L1/L2/L3 prepni napätie na 3-fázovú sústavu.');
+      return;
+    }
+
+    const bucket = { L1: 0, L2: 0, L3: 0 };
+    const movableGroups = []; // { phasesTargetItems: [...], cur: number }
+
+    project.sheets.forEach(sh => {
+      normalizeSheetRcdStates(sh);
+      const rcd2pIds = new Set(
+        sh.items.filter(x => x.kind === 'RCD' && countPolesNum(x.poles) <= 2 && x.hasN !== false).map(x => x.id)
+      );
+
+      // 1. Pevné 3F spotrebiče (a 2F spotrebiče bez N)
+      sh.items.forEach(it => {
+        if (it.isIncoming || ['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'CTRL_CIRCUIT'].includes(it.kind)) return;
+        if (it.parentFeederId) return;
+        if (it.parentRcdId && rcd2pIds.has(it.parentRcdId)) return; // rieši sa spolu so svojím 2P chráničom
+
+        if (countPolesNum(it.poles) >= 3 || (it.phases && it.phases.length > 1)) {
+          const cur = Number(it.current) || 0;
+          (it.phases || ['L1', 'L2', 'L3']).forEach(p => { if (bucket[p] !== undefined) bucket[p] += cur; });
+        } else {
+          movableGroups.push({ sheet: sh, rootItems: [it], cur: Number(it.current) || 1 });
+        }
+      });
+
+      // 2. Každý 2P prúdový chránič (1F+N) presúvaj ako celú skupinu spolu s jeho podradenými ističmi!
+      sh.items.filter(x => rcd2pIds.has(x.id)).forEach(rcd2p => {
+        const kids = sh.items.filter(ch => ch.parentRcdId === rcd2p.id && !ch.parentFeederId);
+        const sumCur = kids.reduce((s, ch) => s + (Number(ch.current) || 0), 0) || (Number(rcd2p.current) * 0.4) || 10;
+        movableGroups.push({ sheet: sh, rootItems: [rcd2p, ...kids], cur: sumCur });
+      });
+    });
+
+    movableGroups.sort((a, b) => b.cur - a.cur);
+    movableGroups.forEach(grp => {
+      const bestPhase = ['L1', 'L2', 'L3'].reduce((best, p) => (bucket[p] < bucket[best] ? p : best), 'L1');
+      bucket[bestPhase] += grp.cur;
+      grp.rootItems.forEach(item => {
+        item.phases = [bestPhase];
+        grp.sheet.items.forEach(sub => {
+          if (typeof getChainRootItem === 'function') {
+            const r = getChainRootItem(sub, grp.sheet);
+            if (r && r.id === item.id && sub.id !== item.id) sub.phases = [bestPhase];
+          }
+        });
+      });
+    });
+
+    project.sheets.forEach(sh => normalizeSheetRcdStates(sh));
+    saveLocal();
+    renderAll();
+  };
+}
+
+if (typeof expandPhysicalDinDevices === 'function') {
+  const _prevExpandDinM16 = expandPhysicalDinDevices;
+  expandPhysicalDinDevices = function(proj) {
+    (proj?.sheets || []).forEach(sh => normalizeSheetRcdStates(sh));
+    const list = _prevExpandDinM16(proj);
+    // Spresni stĺpec Fáza v Legende dverí aj pre 2P prúdové chrániče (namiesto plošného "3F")
+    const is1F = proj?.supply?.phaseSystem === '1F_230';
+    if (!is1F) {
+      const rcdMap = new Map();
+      (proj?.sheets || []).forEach(sh => {
+        (sh.items || []).forEach(it => {
+          if (it.kind === 'RCD') rcdMap.set(it.tag, it);
+        });
+      });
+      list.forEach(d => {
+        const r = rcdMap.get(d.tag);
+        if (r && countPolesNum(r.poles) <= 2) {
+          d.phaseTxt = r.hasN !== false ? `${(r.phases?.[0] || 'L1')}+N` : (r.phases || ['L1']).join(',');
+          d.barColor = r.phases?.[0] === 'L2' ? '#b45309' : (r.phases?.[0] === 'L3' ? '#0284c7' : '#059669');
+        }
+      });
+    }
+    return list;
+  };
+}
+
+/* ============================================================================
+   2. NORMOVÉ ZNAČENIE "/ 1", "/ 2", "/ 3" PRE 1-PÓLOVÚ SCHÉMU + VYKRESLENIE 2P RCD
+============================================================================ */
+function drawNormSlashMarkSvg(x, y, countNum, phaseLabel = '', phaseCol = '#0f172a') {
+  const xN = Number(x), yN = Number(y);
+  let out = `<line x1="${(xN - 4.8).toFixed(1)}" y1="${(yN + 4.8).toFixed(1)}" x2="${(xN + 4.8).toFixed(1)}" y2="${(yN - 4.8).toFixed(1)}" stroke="#000000" stroke-width="1.25"/>`;
+  out += `<text x="${(xN + 6.2).toFixed(1)}" y="${(yN + 3.4).toFixed(1)}" font-size="8.3" font-weight="800" fill="#000000">${countNum}</text>`;
+  if (phaseLabel) {
+    out += `<text x="${(xN - 5.8).toFixed(1)}" y="${(yN + 3.0).toFixed(1)}" font-size="6.9" font-weight="800" fill="${phaseCol}" text-anchor="end">${escSvg(phaseLabel)}</text>`;
+  }
+  return out;
+}
+
+function drawHorizSlashMarkSvg(x, y, countNum) {
+  const xN = Number(x), yN = Number(y);
+  return `<line x1="${(xN - 4.2).toFixed(1)}" y1="${(yN + 4.8).toFixed(1)}" x2="${(xN + 4.2).toFixed(1)}" y2="${(yN - 4.8).toFixed(1)}" stroke="#000000" stroke-width="1.2"/>` +
+         `<text x="${xN.toFixed(1)}" y="${(yN - 6.2).toFixed(1)}" font-size="7.8" font-weight="800" fill="#000000" text-anchor="middle">${countNum}</text>`;
+}
+
+/* Vykreslenie 2-pólového prúdového chrániča (1F + N podľa potreby, alebo 2F) v 1-PÓL aj 3-PÓL schéme */
+function render2PoleRcdSvg(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, is3PMode) {
+  let s = [];
+  const colAreaX = 110;
+  const phs = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : ['L1']);
+  const useN = (earth !== 'TN-C' && earth !== 'IT') && (it.hasN !== false);
+  const twoPhasesNoN = !useN && phs.length === 2 && !is1F;
+
+  const p1 = phs[0] || 'L1';
+  const p1Col = p1 === 'L1' ? cols.COL_L1 : (p1 === 'L2' ? cols.COL_L2 : cols.COL_L3);
+  const p1BusY = busY[p1] || busY.L1;
+
+  const p2 = twoPhasesNoN ? (phs[1] || 'L2') : (useN ? 'N' : null);
+  const p2Col = twoPhasesNoN
+    ? (p2 === 'L1' ? cols.COL_L1 : (p2 === 'L2' ? cols.COL_L2 : cols.COL_L3))
+    : cols.COL_N;
+  const p2BusY = twoPhasesNoN ? (busY[p2] || busY.L2) : busY.N;
+
+  const px = p2 ? (xMid - 6) : xMid;
+  const nx = p2 ? (xMid + 10) : px;
+  const topSwY = 160;
+  const botSwY = 188;
+  const ringY = 201;
+  const subBusLy = 232;
+  const subBusNy = 244;
+
+  // Nájdi najpravší podradený vývod zavesený pod týmto 2P chráničom
+  let maxChildIdx = -1;
+  sheet.items.forEach((ch, cIdx) => {
+    if ((ch._rcd2pParent && ch._rcd2pParent.id === it.id) || ch.parentRcdId === it.id) {
+      if (cIdx > maxChildIdx) maxChildIdx = cIdx;
+    }
+  });
+  const hasChildren = maxChildIdx > myIdx;
+  const directBottomOut = !hasChildren && it.term && it.term !== '-' && it.term !== '';
+
+  // 1. Horný prívod z vybranej fázy (L1 / L2 / L3) + N podľa potreby
+  s.push(`<circle cx="${px}" cy="${p1BusY}" r="3.0" fill="${p1Col}"/>`);
+  s.push(`<line x1="${px}" y1="${p1BusY}" x2="${px}" y2="${topSwY}" stroke="${p1Col}" stroke-width="1.5"/>`);
+
+  if (p2) {
+    s.push(`<circle cx="${nx}" cy="${p2BusY}" r="2.9" fill="${p2Col}"/>`);
+    s.push(`<line x1="${nx}" y1="${p2BusY}" x2="${nx}" y2="${topSwY}" stroke="${p2Col}" stroke-width="1.45"/>`);
+  }
+
+  // Normová šikmá značka na 1-PÓL schéme (presne ako na hlavnom prívode)
+  if (!is3PMode) {
+    const slashCount = twoPhasesNoN ? 2 : 1;
+    const phLbl = !is1F ? (twoPhasesNoN ? `${p1},${p2}` : p1) : '';
+    if (twoPhasesNoN) {
+      // V 1-PÓL režime pri 2F bez N je čiara reprezentovaná s /2
+      s.push(drawNormSlashMarkSvg(px, 136, slashCount, phLbl, p1Col));
+    } else {
+      s.push(drawNormSlashMarkSvg(px, 136, 1, phLbl, p1Col));
+    }
+  }
+
+  // 2. Spínacie kontakty 2P chrániča + testovacie tlačidlo [T] + mechanická väzba
+  s.push(`<circle cx="${px}" cy="${topSwY}" r="2.1" fill="#000"/>`);
+  s.push(`<line x1="${px}" y1="${botSwY}" x2="${px - 4.5}" y2="${topSwY + 2}" stroke="${p1Col}" stroke-width="1.65"/>`);
+  if (p2) {
+    s.push(`<circle cx="${nx}" cy="${topSwY}" r="2.1" fill="${p2Col}"/>`);
+    s.push(`<line x1="${nx}" y1="${botSwY}" x2="${nx - 4.5}" y2="${topSwY + 2}" stroke="${p2Col}" stroke-width="1.55"/>`);
+    s.push(`<line x1="${px - 10}" y1="${topSwY + 14}" x2="${nx - 2}" y2="${topSwY + 14}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+  } else {
+    s.push(`<line x1="${px - 10}" y1="${topSwY + 14}" x2="${px - 2}" y2="${topSwY + 14}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+  }
+
+  // Tlačidlo TEST [T]
+  s.push(`<rect x="${px - 22}" y="${topSwY + 8}" width="12" height="12" rx="1.5" fill="#fff" stroke="#0f172a" stroke-width="1.1"/>`);
+  s.push(`<text x="${px - 16}" y="${topSwY + 17}" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">T</text>`);
+
+  // 3. Súčtový prúdový transformátor (toroid) okolo zapojených pólov
+  const ringCx = p2 ? ((px + nx) / 2) : px;
+  const ringRx = p2 ? 14 : 7.5;
+  s.push(`<line x1="${px}" y1="${botSwY}" x2="${px}" y2="${subBusLy}" stroke="${p1Col}" stroke-width="1.5"/>`);
+  if (p2) {
+    s.push(`<line x1="${nx}" y1="${botSwY}" x2="${nx}" y2="${subBusNy}" stroke="${p2Col}" stroke-width="1.45"/>`);
+  }
+  s.push(`<ellipse cx="${ringCx}" cy="${ringY}" rx="${ringRx}" ry="4.5" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+  s.push(`<line x1="${ringCx - ringRx}" y1="${ringY}" x2="${px - 16}" y2="${ringY}" stroke="#0f172a" stroke-width="0.9"/>`);
+  s.push(`<line x1="${px - 16}" y1="${ringY}" x2="${px - 16}" y2="${topSwY + 20}" stroke="#0f172a" stroke-width="0.9"/>`);
+
+  // Popisy 2P chrániča
+  const rType = String(it.rcdType || 'A').split(' ')[0];
+  const wiringBadge = useN ? `${p1}+N` : phs.join('+');
+  s.push(`<text x="${px - 25}" y="${topSwY + 5}" font-size="8.8" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.tag)}</text>`);
+  s.push(`<text x="${px - 25}" y="${topSwY + 15}" font-size="7.4" font-weight="700" fill="#0f172a" text-anchor="end">${it.current || 40}A / ${escSvg(it.sens || '30mA')}</text>`);
+  s.push(`<text x="${px - 25}" y="${topSwY + 25}" font-size="7.1" font-weight="800" fill="#047857" text-anchor="end">2P (${escSvg(wiringBadge)}) • ${escSvg(rType)}</text>`);
+
+  // 4A. Priamy vývod dole na svorky (ak chránič nenapája podzbernicu, ale priamo vývodový kábel)
+  if (directBottomOut) {
+    s.push(`<line x1="${px}" y1="${subBusLy}" x2="${px}" y2="470" stroke="${p1Col}" stroke-width="1.5"/>`);
+    s.push(`<circle cx="${px}" cy="474" r="3.1" fill="#fff" stroke="${p1Col}" stroke-width="1.3"/>`);
+    if (p2) {
+      s.push(`<line x1="${nx}" y1="${subBusNy}" x2="${nx}" y2="470" stroke="${p2Col}" stroke-width="1.45"/>`);
+      s.push(`<circle cx="${nx}" cy="474" r="3.1" fill="#fff" stroke="${p2Col}" stroke-width="1.3"/>`);
+    }
+    if (it.hasPE) {
+      const pex = (p2 ? nx : px) + 12;
+      s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.9" fill="${cols.COL_PE}"/>`);
+      s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
+      s.push(`<circle cx="${pex}" cy="474" r="3.1" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
+    }
+    s.push(`<text x="${px - 5}" y="477" font-size="7.6" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`);
+    return s.join('');
+  }
+
+  // 4B. Vodorovná 2-vodičová podzbernica (iba vybraná fáza Lx + N podľa potreby!)
+  const busEndX = hasChildren
+    ? (colAreaX + maxChildIdx * colW + colW / 2 + 24)
+    : (xMid + 38);
+
+  s.push(`<circle cx="${px}" cy="${subBusLy}" r="2.7" fill="${p1Col}"/>`);
+  s.push(`<line x1="${px}" y1="${subBusLy}" x2="${busEndX}" y2="${subBusLy}" stroke="${p1Col}" stroke-width="1.75"/>`);
+  s.push(`<text x="${busEndX + 3}" y="${subBusLy + 3}" font-size="7.1" font-weight="800" fill="${p1Col}">${escSvg(p1)}(${escSvg(it.tag)})</text>`);
+
+  if (p2) {
+    s.push(`<circle cx="${nx}" cy="${subBusNy}" r="2.7" fill="${p2Col}"/>`);
+    s.push(`<line x1="${nx}" y1="${subBusNy}" x2="${busEndX}" y2="${subBusNy}" stroke="${p2Col}" stroke-width="1.65"/>`);
+    s.push(`<text x="${busEndX + 3}" y="${subBusNy + 3}" font-size="7.1" font-weight="800" fill="${p2Col}">${escSvg(p2)}(${escSvg(it.tag)})</text>`);
+  }
+
+  return s.join('');
+}
+
+/* Zachovanie presnej vertikálnej pozície (devTopY) pre ističe zavesené pod 2P chráničom */
+const _prevVertLayoutM16 = computeColumnVerticalLayout;
+computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
+  if (it && it._rcd2pParent) {
+    const parentId = it._rcd2pParent.id;
+    const augMap = { ...(rcdBusMap || {}), [parentId]: { subBusY: { L1: 232, L2: 232, L3: 232, N: 244 } } };
+    const savedParent = it.parentRcdId;
+    it.parentRcdId = parentId;
+    try {
+      return _prevVertLayoutM16(it, sheet, augMap, memo);
+    } finally {
+      it.parentRcdId = savedParent;
+    }
+  }
+  return _prevVertLayoutM16(it, sheet, rcdBusMap, memo);
+};
+
+function buildSynthetic2PRcdFeed(rcd2p, busY, is1F) {
+  const phs = is1F ? ['L1'] : (rcd2p.phases?.length ? rcd2p.phases : ['L1']);
+  const useN = rcd2p.hasN !== false;
+  const twoPhasesNoN = !useN && phs.length === 2 && !is1F;
+  const sub = {
+    L1: 232,
+    L2: twoPhasesNoN ? 244 : 232,
+    L3: twoPhasesNoN && phs[1] === 'L3' ? 244 : 232,
+    N: useN ? 244 : busY.N
+  };
+  if (twoPhasesNoN) {
+    sub[phs[0]] = 232;
+    sub[phs[1]] = 244;
+  }
+  return { rcd: rcd2p, subBusY: sub };
+}
+
+/* Napojenie 3-PÓL stĺpcov na 2P chránič a jeho 2-vodičovú podzbernicu */
+const _prevDraw3PM16 = drawFeederColumn3P;
+drawFeederColumn3P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+  if (it.kind === 'RCD_2P_RENDER') {
+    return render2PoleRcdSvg(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, true);
+  }
+  const effRcdFeed = it._rcd2pParent ? buildSynthetic2PRcdFeed(it._rcd2pParent, busY, is1F) : rcdFeed;
+  return _prevDraw3PM16(it, myIdx, sheet, xLeft, xMid, colW, busY, effRcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+};
+
+/* Napojenie 1-PÓL stĺpcov na 2P chránič + garantované normové značenie /1, /2, /3 na každom vývode! */
+const _prevDraw1PM16 = drawFeederColumn1P;
+drawFeederColumn1P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+  if (it.kind === 'RCD_2P_RENDER') {
+    return render2PoleRcdSvg(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, false);
+  }
+
+  const effRcdFeed = it._rcd2pParent ? buildSynthetic2PRcdFeed(it._rcd2pParent, busY, is1F) : rcdFeed;
+  let colSvg = _prevDraw1PM16(it, myIdx, sheet, xLeft, xMid, colW, busY, effRcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+
+  // Odstráň starú pevne umiestnenú šikmú značku na y=146..156 (ktorá pri prvkoch pod RCD lietala vo vzduchu a pri 1P chýbala)
+  colSvg = colSvg.replace(
+    /<line x1="[^"]+" y1="156" x2="[^"]+" y2="146" stroke="#000" stroke-width="1\.1"\/>\s*<text x="[^"]+" y="154"[^>]*>[^<]*<\/text>/g,
+    ''
+  );
+
+  if (['PEN_SPLIT', 'EARTH_ONLY'].includes(it.kind)) return colSvg;
+
+  // Špeciálny prípad FUSE_GPV (1000V DC string: +DC /1 a -DC /1)
+  if (it.kind === 'FUSE_GPV') {
+    const dcPlusX = xMid - 6;
+    const is2P = String(it.poles || '').startsWith('2P');
+    let marks = drawNormSlashMarkSvg(dcPlusX, 174, 1, '', '#dc2626');
+    if (is2P) marks += drawNormSlashMarkSvg(xMid + 12, 174, 1, '', '#0f172a');
+    return colSvg + marks;
+  }
+
+  // Zisti presný počet fázových vodičov reprezentovaných hlavnou čiarou stĺpca
+  let condCount = 1;
+  let phaseTag = '';
+  let phaseCol = '#0f172a';
+
+  if (it.kind === 'CTRL_CIRCUIT') {
+    condCount = 1;
+    const cPh = is1F ? 'L1' : (it.phases?.[0] || 'L1');
+    phaseTag = !is1F ? cPh : '';
+    phaseCol = cPh === 'L2' ? cols.COL_L2 : (cPh === 'L3' ? cols.COL_L3 : cols.COL_L1);
+  } else {
+    const activePhs = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : (countPolesNum(it.poles) >= 3 ? ['L1', 'L2', 'L3'] : ['L1']));
+    condCount = activePhs.length;
+    if (!is1F && condCount === 1) {
+      phaseTag = activePhs[0];
+      phaseCol = phaseTag === 'L2' ? cols.COL_L2 : (phaseTag === 'L3' ? cols.COL_L3 : cols.COL_L1);
+    } else if (!is1F && condCount === 2) {
+      phaseTag = activePhs.join(',');
+    }
+  }
+
+  // Nájdi presný zvislý fázový vodič v stĺpci (funguje pre priame odbočenie zo zbernice, pod RCD aj pre zreťazené stĺpce!)
+  const lineRe = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="\1" y2="([0-9.]+)" stroke="([^"]+)"/g;
+  let bestWire = null;
+  let m;
+  while ((m = lineRe.exec(colSvg)) !== null) {
+    const wx = parseFloat(m[1]);
+    const wy1 = parseFloat(m[2]);
+    const wy2 = parseFloat(m[3]);
+    const strk = m[4].toLowerCase();
+    // Ignoruj modrý N vodič a zelený PE vodič
+    if (strk === cols.COL_N.toLowerCase() || strk === cols.COL_PE.toLowerCase() || strk === '#1d4ed8' || strk === '#16a34a') continue;
+    const minY = Math.min(wy1, wy2);
+    const maxY = Math.max(wy1, wy2);
+    if (maxY - minY < 18) continue;
+    if (maxY > 440 && bestWire) continue; // uprednostni horný prívodný úsek nad prístrojom
+    bestWire = { x: wx, y1: minY, y2: maxY };
+    if (minY < 320) break;
+  }
+
+  if (bestWire) {
+    const span = bestWire.y2 - bestWire.y1;
+    const slashY = (!effRcdFeed && bestWire.y1 <= 115 && bestWire.y2 >= 175)
+      ? 152
+      : Math.round(bestWire.y1 + Math.min(22, span * 0.45));
+    colSvg += drawNormSlashMarkSvg(bestWire.x, slashY, condCount, phaseTag, phaseCol);
+  }
+
+  return colSvg;
+};
+
+/* Hlavný obal buildSchematicSvg:
+   1) Vykreslí 2P chrániče a ich 2-vodičové podzbernice v 3-PÓL aj 1-PÓL
+   2) V 1-PÓL schéme doplní chýbajúce normové značky /3 a /1 aj na SPD, 4P chrániče (vrátane podzbernice) a 1F prívod */
+const _prevBuildSvgM16 = buildSchematicSvg;
+buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+  normalizeSheetRcdStates(sheet);
+
+  const savedStates = [];
+  const rcd2pMap = new Map();
+
+  sheet.items.forEach(it => {
+    if (it.kind === 'RCD' && countPolesNum(it.poles) <= 2) {
+      rcd2pMap.set(it.id, it);
+    }
+  });
+
+  if (rcd2pMap.size > 0) {
+    sheet.items.forEach(it => {
+      if (rcd2pMap.has(it.id)) {
+        savedStates.push({ item: it, kind: it.kind, parentRcdId: it.parentRcdId });
+        it.kind = 'RCD_2P_RENDER';
+      } else if (it.parentRcdId && rcd2pMap.has(it.parentRcdId)) {
+        savedStates.push({ item: it, kind: it.kind, parentRcdId: it.parentRcdId, had2pFlag: true });
+        it._rcd2pParent = rcd2pMap.get(it.parentRcdId);
+        it.parentRcdId = '';
+      }
+    });
+  }
+
+  let svg = '';
+  try {
+    svg = _prevBuildSvgM16(sheet, sheetIdx, totalPages);
+  } finally {
+    savedStates.forEach(st => {
+      st.item.kind = st.kind;
+      st.item.parentRcdId = st.parentRcdId;
+      if (st.had2pFlag) delete st.item._rcd2pParent;
+    });
+  }
+
+  // V 1-PÓL režime doplň rovnaké normové šikmé značky /1, /2, /3 aj na SPD, 4P RCD a 1F Hlavný prívod!
+  if (project.mode === '1P') {
+    const is1F = project.supply?.phaseSystem === '1F_230';
+    const colAreaX = 110, colW = 104;
+    const extra1PMarks = [];
+
+    sheet.items.forEach((it, idx) => {
+      const xL = colAreaX + idx * colW;
+      const xR = xL + colW;
+
+      const findPhaseVertWireInCol = () => {
+        const re = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="\1" y2="([0-9.]+)" stroke="([^"]+)"/g;
+        let m;
+        while ((m = re.exec(svg)) !== null) {
+          const x = parseFloat(m[1]);
+          if (x < xL + 4 || x > xR - 4) continue;
+          const y1 = Math.min(parseFloat(m[2]), parseFloat(m[3]));
+          const y2 = Math.max(parseFloat(m[2]), parseFloat(m[3]));
+          const st = m[4].toLowerCase();
+          if (st === '#1d4ed8' || st === '#16a34a' || st === '#0284c7' && it.kind === 'SPD') {
+            if (st === '#1d4ed8' || st === '#16a34a') continue;
+          }
+          if (y1 <= 100 && y2 >= 145) return { x, y1, y2 };
+        }
+        return null;
+      };
+
+      // A) Hlavný prívod v 1F sústave (v 3F sústave už /3 má)
+      if (it.isIncoming && is1F) {
+        const w = findPhaseVertWireInCol();
+        if (w) extra1PMarks.push(drawNormSlashMarkSvg(w.x, 152, 1, '', '#0f172a'));
+      }
+
+      // B) Prepäťová ochrana SPD (FV1) -> /3 pri 3F SPD alebo /1 pri 1F SPD
+      if (it.kind === 'SPD') {
+        const w = findPhaseVertWireInCol();
+        if (w) {
+          const isDc = String(it.spdSys || '').includes('DC');
+          const cnt = isDc ? Math.min(2, countPolesNum(it.poles)) : ((is1F || countPolesNum(it.poles) <= 2) ? 1 : 3);
+          const phLbl = (!is1F && !isDc && cnt === 1) ? (it.phases?.[0] || 'L1') : '';
+          extra1PMarks.push(drawNormSlashMarkSvg(w.x, 152, cnt, phLbl, '#0f172a'));
+        }
+      }
+
+      // C) Klasický 4-pólový prúdový chránič (FI1) -> /3 na prívode aj /3 na vodorovnej podzbernici
+      if (it.kind === 'RCD' && countPolesNum(it.poles) >= 3) {
+        const w = findPhaseVertWireInCol();
+        if (w) {
+          extra1PMarks.push(drawNormSlashMarkSvg(w.x, 138, 3, '', '#0f172a'));
+        }
+        const hasKids = sheet.items.some((ch, cIdx) => cIdx > idx && ch.parentRcdId === it.id);
+        if (hasKids) {
+          const hRe = /<line x1="([0-9.]+)" y1="([0-9.]+)" x2="([0-9.]+)" y2="\2" stroke="([^"]+)"/g;
+          let hm;
+          while ((hm = hRe.exec(svg)) !== null) {
+            const hx1 = parseFloat(hm[1]), hy = parseFloat(hm[2]), hx2 = parseFloat(hm[3]);
+            const hst = hm[4].toLowerCase();
+            if (hx1 >= xL && hx1 <= xR && hy >= 210 && hy <= 260 && (hx2 - hx1) > 45 && hst !== '#1d4ed8' && hst !== '#16a34a') {
+              extra1PMarks.push(drawHorizSlashMarkSvg(Math.min(hx2 - 16, xR - 8), hy, 3));
+              break;
+            }
+          }
+        }
+      }
+    });
+
+    if (extra1PMarks.length > 0) {
+      svg = svg.replace('</svg>', `${extra1PMarks.join('')}</svg>`);
+    }
+  }
+
+  return svg;
+};
+
+// Okamžité prepočítanie a prekreslenie otvoreného projektu
+if (typeof project !== 'undefined' && project?.sheets) {
+  project.sheets.forEach(sh => normalizeSheetRcdStates(sh));
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    if (typeof renderNoarkCatalog === 'function') renderNoarkCatalog();
+    renderAll();
+  }
+}
 </script>
 </body>
 </html>
+
 
   
