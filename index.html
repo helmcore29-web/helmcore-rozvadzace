@@ -10403,7 +10403,1879 @@ if (typeof project !== 'undefined' && project?.sheets) {
         window.location.reload();
       });
     })();
-  </script>
+/* ============================================================================
+   18. MODUL: OVLÁDACIA ČASŤ & EPS / VZT AUTOMATIKA VO VZÁJOMNOM SÚLADE SO SILOVOU
+       - Prvky G1 (Zdroj 230V/24V DC), KT (Časové relé), KA (Pomocné/EPS relé 24V/230V)
+       - Osadenie priamo pod istič (FA5 -> G1, FA6 -> Ovládanie / KT -> KM)
+       - Samostatné listy "⚙️ Ovládacia schéma" (editor ciest Odkiaľ -> Kade -> Kam)
+       - Automatické obojsmerné krížové odkazy (/List.Stĺpec) + 100% súlad v Kusovníku,
+         Oteplení, Cenovej ponuke a Štítkoch 17,5mm bez duplikovania stýkačov KM
+============================================================================ */
+(function initModule18StylesAndCatalog() {
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-ctrl-box {
+      background: #0f172a;
+      border: 1.5px solid #f59e0b;
+      border-radius: 7px;
+      padding: 9px 10px;
+      margin-bottom: 10px;
+    }
+    .hc-ctrl-subcard {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 7px 8px;
+      margin-top: 6px;
+    }
+    .hc-ctrl-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #fde047;
+    }
+    .hc-rung-item {
+      padding: 7px 8px;
+      border-radius: 6px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      margin-bottom: 5px;
+      cursor: pointer;
+      font-size: 11px;
+    }
+    .hc-rung-item.active {
+      border-color: #38bdf8;
+      background: #172554;
+    }
+    .hc-sheet-btn-ctrl {
+      background: #78350f !important;
+      color: #fde68a !important;
+      border: 1px solid #f59e0b !important;
+      font-weight: 800 !important;
+    }
+    .hc-sheet-tab-ctrl {
+      border-color: #f59e0b !important;
+      color: #fde68a !important;
+    }
+    .hc-sheet-tab-ctrl.active {
+      background: #d97706 !important;
+      color: #0f172a !important;
+    }
+    @media print {
+      .hc-svg-sel-highlight { display: none !important; }
+    }
+  `;
+  document.head.appendChild(st);
+
+  // Doplnenie G1 (Zdroj 24V DC), KT (Časové relé) a KA (Pomocné relé 24V/230V) do ľavého katalógu
+  if (typeof BASE_CATALOG !== 'undefined') {
+    const extraCat = [
+      {
+        catId: 'PSU-230-24DC',
+        defBrand: 'MEAN WELL',
+        group: 'OTHER',
+        kind: 'PSU_24V',
+        title: '🔌 Napájací zdroj 230V AC / 24V DC (-G1)',
+        desc: 'DIN zdroj pre EPS / MaR / relé • Mean Well HDR-30-24 / HDR-60-24 • 2 TE',
+        polesOpts: ['2P (L+N)', '1P'],
+        currents: [1.5, 2.5, 4.2, 6.5],
+        defPoles: '2P (L+N)',
+        defI: 1.5,
+        tePerPole: 1,
+        pvPerPoleBase: 1.6,
+        pvFactor: 0.1
+      },
+      {
+        catId: 'TIME-RELAY-KT',
+        defBrand: 'FINDER',
+        group: 'OTHER',
+        kind: 'TIME_RELAY',
+        title: '⏱️ Časové relé na DIN lištu (-KT1)',
+        desc: 'Multifunkčné časové relé 12..240V AC/DC (Finder 80.01 / Elko CRM-91H) • 1 TE',
+        polesOpts: ['1P'],
+        currents: [16],
+        defPoles: '1P',
+        defI: 16,
+        tePerPole: 1,
+        pvPerPoleBase: 1.2,
+        pvFactor: 0.01
+      },
+      {
+        catId: 'AUX-RELAY-KA',
+        defBrand: 'FINDER',
+        group: 'OTHER',
+        kind: 'AUX_RELAY',
+        title: '🔶 Pomocné / EPS relé 24V DC / 230V AC (-KA1)',
+        desc: 'Väzobné relé pre signál z EPS Aritech 24V DC alebo 230V AC (Finder 40.52 / 4C.02) • 1 TE',
+        polesOpts: ['1P'],
+        currents: [8, 10, 16],
+        defPoles: '1P',
+        defI: 8,
+        tePerPole: 1,
+        pvPerPoleBase: 0.9,
+        pvFactor: 0.01
+      }
+    ];
+    extraCat.forEach(entry => {
+      if (!BASE_CATALOG.some(x => x.catId === entry.catId)) BASE_CATALOG.push(entry);
+    });
+  }
+})();
+
+let hcSelectedRungId = null;
+
+function hcNormTag(t) {
+  return String(t || '').trim().replace(/^-+/, '').replace(/\s+/g, '').toUpperCase();
+}
+
+function hcDisplayTag(t) {
+  const s = String(t || '').trim();
+  return s.replace(/^-+/, '') || s;
+}
+
+function hcIsControlSheet(sh) {
+  return Boolean(sh && sh.sheetKind === 'CONTROL');
+}
+
+/* Získanie čísla listu (01, 02, 03...) pre EPLAN krížové odkazy (/List.Stĺpec) */
+function hcGetSheetPageNumber(sheetId) {
+  const idx = (project?.sheets || []).findIndex(s => s.id === sheetId);
+  return idx >= 0 ? String(idx + 2).padStart(2, '0') : '02';
+}
+
+/* Zber všetkých silových ističov, zdrojov G a silových stýkačov KM zo silových listov */
+function hcCollectPowerReferences(proj) {
+  const breakers = [];
+  const powerSources24 = [];
+  const contactors = []; // { normTag, rawTag, sheetId, pageStr, colNum, parentBreakerTag, desc }
+  const existingPhysicalNormTags = new Set();
+
+  (proj?.sheets || []).forEach(sh => {
+    if (hcIsControlSheet(sh)) return;
+    (sh.items || []).forEach((it, idx) => {
+      const pageStr = hcGetSheetPageNumber(sh.id);
+      const colNum = idx + 1;
+      if (it.tag) existingPhysicalNormTags.add(hcNormTag(it.tag));
+
+      if (['MCB', 'RCBO', 'FUSE_GPV', 'MPCB'].includes(it.kind) && !it.isIncoming) {
+        breakers.push({
+          id: it.id,
+          tag: hcDisplayTag(it.tag),
+          normTag: hcNormTag(it.tag),
+          name: it.name || '',
+          current: it.current || 16,
+          sheetId: sh.id,
+          pageStr,
+          colNum,
+          ref: `/${pageStr}.${colNum}`,
+          underMode: it.underSpec?.mode || 'NONE'
+        });
+      }
+
+      if (it.kind === 'PSU_24V') {
+        powerSources24.push({
+          tag: hcDisplayTag(it.tag || 'G1'),
+          normTag: hcNormTag(it.tag || 'G1'),
+          breakerTag: '',
+          ref: `/${pageStr}.${colNum}`
+        });
+      }
+
+      if (it.underSpec && it.underSpec.mode === 'PSU_G1') {
+        const gTag = hcDisplayTag(it.underSpec.tag || 'G1');
+        existingPhysicalNormTags.add(hcNormTag(gTag));
+        powerSources24.push({
+          tag: gTag,
+          normTag: hcNormTag(gTag),
+          breakerTag: hcDisplayTag(it.tag),
+          ref: `/${pageStr}.${colNum}`
+        });
+      }
+
+      if (it.underSpec && (it.underSpec.mode === 'KT_ONLY' || it.underSpec.mode === 'KT_TO_KM' || it.underSpec.mode === 'KA_ONLY')) {
+        if (it.underSpec.tag) existingPhysicalNormTags.add(hcNormTag(it.underSpec.tag));
+        if (it.underSpec.mode === 'KT_TO_KM' && it.underSpec.kmTag) {
+          const kmT = hcDisplayTag(it.underSpec.kmTag);
+          existingPhysicalNormTags.add(hcNormTag(kmT));
+          contactors.push({
+            normTag: hcNormTag(kmT),
+            rawTag: kmT,
+            sheetId: sh.id,
+            pageStr,
+            colNum,
+            parentBreakerTag: hcDisplayTag(it.tag),
+            ref: `/${pageStr}.${colNum}`
+          });
+        }
+      }
+
+      // Silové stýkače ako hlavný prvok stĺpca alebo v slot2 / slot3 (napr. -KM1 .. -KM6 pod FA4)
+      if (it.kind === 'CONTACTOR') {
+        contactors.push({
+          normTag: hcNormTag(it.tag),
+          rawTag: hcDisplayTag(it.tag),
+          sheetId: sh.id,
+          pageStr,
+          colNum,
+          parentBreakerTag: '',
+          ref: `/${pageStr}.${colNum}`
+        });
+      }
+      [
+        { sl: it.slot2, tg: it.slot2Tag },
+        { sl: it.slot3, tg: it.slot3Tag }
+      ].forEach(pair => {
+        if (pair.sl === 'CONTACTOR') {
+          const rawT = hcDisplayTag(pair.tg || 'KM');
+          const nT = hcNormTag(rawT);
+          existingPhysicalNormTags.add(nT);
+          contactors.push({
+            normTag: nT,
+            rawTag: rawT,
+            sheetId: sh.id,
+            pageStr,
+            colNum,
+            parentBreakerTag: hcDisplayTag(it.tag),
+            ref: `/${pageStr}.${colNum}`
+          });
+        }
+      });
+    });
+  });
+
+  return { breakers, powerSources24, contactors, existingPhysicalNormTags };
+}
+
+/* Zber krížových odkazov z Ovládacích listov (kde je ktorá cievka a kde spínajú kontakty) */
+function hcCollectControlCrossRefs(proj) {
+  const coilLocations = {};    // normTag -> { ref: '/03.2', sheetId, colNum, drivenByTxt, timeTxt }
+  const contactLocations = {}; // normTag -> ['/03.3', '/03.4']
+  const sourceUsages = {};     // normTag (napr. FA6 alebo G1) -> ['/03.1', '/03.2']
+
+  (proj?.sheets || []).forEach(sh => {
+    if (!hcIsControlSheet(sh)) return;
+    const pageStr = hcGetSheetPageNumber(sh.id);
+    (sh.ctrlRungs || []).forEach((r, rIdx) => {
+      const ref = `/${pageStr}.${rIdx + 1}`;
+
+      if (r.sourceTag) {
+        const sNorm = hcNormTag(r.sourceTag);
+        if (!sourceUsages[sNorm]) sourceUsages[sNorm] = [];
+        if (!sourceUsages[sNorm].includes(ref)) sourceUsages[sNorm].push(ref);
+      }
+
+      const contactChainNames = [];
+      (r.contacts || []).forEach(c => {
+        if (!c || !c.tag) return;
+        const cNorm = hcNormTag(c.tag);
+        contactChainNames.push(hcDisplayTag(c.tag));
+        if (!contactLocations[cNorm]) contactLocations[cNorm] = [];
+        const prefix = (c.type === 'NC' || c.type === 'NC_DELAY') ? `NC:${ref}` : `NO:${ref}`;
+        if (!contactLocations[cNorm].includes(prefix)) contactLocations[cNorm].push(prefix);
+      });
+
+      if (r.targetKind !== 'TERMINAL' && r.targetTag) {
+        const tNorm = hcNormTag(r.targetTag);
+        coilLocations[tNorm] = {
+          ref,
+          sheetId: sh.id,
+          colNum: rIdx + 1,
+          drivenByTxt: contactChainNames.length ? contactChainNames.join('→') : (r.sourceType === 'EPS_24V' ? 'EPS' : (r.sourceTag || '')),
+          funcNote: r.description || ''
+        };
+      }
+    });
+  });
+
+  return { coilLocations, contactLocations, sourceUsages };
+}
+
+/* Synchronizácia fyzických prvkov Ovládacích listov do sh.items pre Kusovník, Oteplenie, Ponuku a Štítky 17,5mm
+   (NIKDY neduplikuje stýkače KM ani zdroje G1, ktoré už sú osadené na silovom liste!) */
+function hcSyncControlSheetsPhysicalItems(proj) {
+  if (!proj || !Array.isArray(proj.sheets)) return;
+  const pRefs = hcCollectPowerReferences(proj);
+  const alreadyCounted = new Set(pRefs.existingPhysicalNormTags);
+
+  proj.sheets.forEach(sh => {
+    if (!hcIsControlSheet(sh)) return;
+    if (!Array.isArray(sh.ctrlDevices)) sh.ctrlDevices = [];
+    if (!Array.isArray(sh.ctrlRungs)) sh.ctrlRungs = [];
+
+    const shadowItems = [];
+    sh.ctrlDevices.forEach(dev => {
+      const nTag = hcNormTag(dev.tag);
+      if (!nTag || alreadyCounted.has(nTag)) return; // Už je v silovej schéme (napr. KM1 alebo G1 pod FA5) -> neduplikuj!
+      alreadyCounted.add(nTag);
+
+      const isPsu = dev.devType === 'PSU_24V';
+      const isKt = dev.devType === 'TIME_RELAY';
+      const isKm = dev.devType === 'CONTACTOR';
+      const te = Number(dev.te) || (isPsu ? 2 : (isKm ? 2 : 1));
+      const pv = Number(dev.pvW) || (isPsu ? 3.2 : (isKt ? 1.2 : (isKm ? 1.8 : 0.9)));
+
+      shadowItems.push({
+        id: 'ctrl_phys_' + dev.id,
+        catId: isPsu ? 'PSU-230-24DC' : (isKt ? 'TIME-RELAY-KT' : 'AUX-RELAY-KA'),
+        kind: isPsu ? 'PSU_24V' : (isKt ? 'TIME_RELAY' : (isKm ? 'CONTACTOR' : 'AUX_RELAY')),
+        brand: dev.brand || (isPsu ? 'MEAN WELL' : (isKm ? 'NOARK' : 'FINDER')),
+        tag: hcDisplayTag(dev.tag),
+        name: dev.label || (isPsu ? 'Napájací zdroj 24V DC' : (isKt ? `Časové relé (${dev.timeSetting || 'nast.'})` : 'Pomocné relé EPS/MaR')),
+        poles: isPsu ? '2P' : '1P',
+        phases: ['L1'],
+        current: 0,
+        customModel: dev.model || (isPsu ? 'HDR-30-24 (230V/24VDC)' : (isKt ? '80.01.0.240.0000' : `40.52 + 95.85 (${dev.coilVoltage || '24V DC'})`)),
+        typeLabel: dev.model || '',
+        rating: isPsu ? `230V/24VDC` : `${dev.coilVoltage || '230V AC'}${dev.timeSetting ? ' • ' + dev.timeSetting : ''}`,
+        cable: isPsu ? 'CYA 1,5' : 'CYA 1,0',
+        term: '-',
+        hasN: true,
+        hasPE: false,
+        _hcTe: te,
+        _hcPv: pv
+      });
+    });
+
+    sh.items = shadowItems;
+  });
+}
+
+/* Napojenie TE modulov, tepelných strát Pv (W), modelov a 17,5mm štítkov pre nové prvky a underSpec pod ističom */
+const _prevAutoModelM18 = autoModelByBrand;
+autoModelByBrand = function(it) {
+  if (it?.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+  if (it?.kind === 'PSU_24V') return `${it.brand || 'MEAN WELL'} HDR-30-24 (230V/24V DC)`;
+  if (it?.kind === 'TIME_RELAY') return `${it.brand || 'FINDER'} 80.01.0.240.0000`;
+  if (it?.kind === 'AUX_RELAY') return `${it.brand || 'FINDER'} 40.52 + pätica 95.85 (${it.coilVoltage || '24V DC'})`;
+  let base = _prevAutoModelM18(it);
+  if (it?.underSpec && it.underSpec.mode && it.underSpec.mode !== 'NONE' && it.underSpec.mode !== 'CTRL_FEED') {
+    const uTag = hcDisplayTag(it.underSpec.tag || (it.underSpec.mode === 'PSU_G1' ? 'G1' : 'KT1'));
+    const uMod = it.underSpec.model || (it.underSpec.mode === 'PSU_G1' ? 'MW HDR-30-24' : 'Finder 80.01');
+    base += ` + [${uTag}: ${uMod}]`;
+  }
+  return base;
+};
+
+const _prevFormatRatingM18 = formatRatingShort;
+formatRatingShort = function(it) {
+  if (it?.customRatingLine && it.customRatingLine.trim() !== '') return it.customRatingLine.trim();
+  if (it?.kind === 'PSU_24V') return `230V~ / 24V= (${it.current || 1.5}A)`;
+  if (it?.kind === 'TIME_RELAY') return `12..240V • ${it.timeSetting || '0.1s..20h'}`;
+  if (it?.kind === 'AUX_RELAY') return `Cievka ${it.coilVoltage || '24V DC'} / ${it.current || 8}A`;
+  return _prevFormatRatingM18(it);
+};
+
+const _prevCalcTeM18 = calcItemTe;
+calcItemTe = function(it) {
+  if (it && it._hcTe) return Number(it._hcTe);
+  if (it?.kind === 'PSU_24V') return Number(it.teOverride) || 2;
+  if (it?.kind === 'TIME_RELAY' || it?.kind === 'AUX_RELAY') return Number(it.teOverride) || 1;
+  let baseTe = _prevCalcTeM18(it);
+  if (it?.underSpec && it.underSpec.mode) {
+    if (it.underSpec.mode === 'PSU_G1') baseTe += (Number(it.underSpec.te) || 2);
+    else if (it.underSpec.mode === 'KT_ONLY' || it.underSpec.mode === 'KA_ONLY') baseTe += (Number(it.underSpec.te) || 1);
+    else if (it.underSpec.mode === 'KT_TO_KM') baseTe += (Number(it.underSpec.te) || 1) + 2;
+  }
+  return baseTe;
+};
+
+if (typeof calcItemPv === 'function') {
+  const _prevCalcPvM18 = calcItemPv;
+  calcItemPv = function(it) {
+    if (it && it._hcPv !== undefined) return Number(it._hcPv);
+    if (it?.kind === 'PSU_24V') return 3.2;
+    if (it?.kind === 'TIME_RELAY') return 1.2;
+    if (it?.kind === 'AUX_RELAY') return 0.9;
+    let basePv = _prevCalcPvM18(it);
+    if (it?.underSpec && it.underSpec.mode) {
+      if (it.underSpec.mode === 'PSU_G1') basePv += (Number(it.underSpec.pvW) || 3.2);
+      else if (it.underSpec.mode === 'KT_ONLY') basePv += 1.2;
+      else if (it.underSpec.mode === 'KA_ONLY') basePv += 0.9;
+      else if (it.underSpec.mode === 'KT_TO_KM') basePv += 3.0;
+    }
+    return basePv;
+  };
+}
+
+/* Doplnenie štítkov 17,5mm (napr. G1 = 35mm, KT1..KT5 = 17,5mm, KA1 = 17,5mm) a Legendy dvierok */
+if (typeof expandPhysicalDinDevices === 'function') {
+  const _prevExpandDinM18 = expandPhysicalDinDevices;
+  expandPhysicalDinDevices = function(proj) {
+    hcSyncControlSheetsPhysicalItems(proj);
+    const list = _prevExpandDinM18(proj);
+
+    // Pre ističe s underSpec (napr. FA5 -> G1): oprav šírku FA5 späť na samotný istič a pridaj samostatný štítok G1 / KT!
+    const finalOut = [];
+    const seenTags = new Set(list.map(d => hcNormTag(d.tag)));
+
+    // Mapa položiek so špeciálnym prvkom pod ističom
+    const underMap = new Map();
+    (proj?.sheets || []).forEach(sh => {
+      if (hcIsControlSheet(sh)) return;
+      (sh.items || []).forEach(it => {
+        if (it.underSpec && it.underSpec.mode && it.underSpec.mode !== 'NONE' && it.underSpec.mode !== 'CTRL_FEED') {
+          underMap.set(hcNormTag(it.tag), it);
+        }
+      });
+    });
+
+    list.forEach(d => {
+      const ownerIt = underMap.get(hcNormTag(d.tag));
+      if (ownerIt) {
+        const u = ownerIt.underSpec;
+        const extraTe = u.mode === 'PSU_G1' ? (Number(u.te) || 2) : (u.mode === 'KT_TO_KM' ? ((Number(u.te) || 1) + 2) : (Number(u.te) || 1));
+        if (d.te > extraTe) d.te = d.te - extraTe; // vráť ističu FA5 jeho skutočnú šírku 1 TE (17,5mm)!
+        finalOut.push(d);
+
+        const uTag = hcDisplayTag(u.tag || (u.mode === 'PSU_G1' ? 'G1' : (u.mode === 'KA_ONLY' ? 'KA1' : 'KT1')));
+        if (!seenTags.has(hcNormTag(uTag))) {
+          seenTags.add(hcNormTag(uTag));
+          finalOut.push({
+            tag: uTag,
+            te: u.mode === 'PSU_G1' ? (Number(u.te) || 2) : (Number(u.te) || 1),
+            shortSpec: u.mode === 'PSU_G1' ? '230V/24VDC' : (u.timeSetting || u.coilVoltage || 'Ovládanie'),
+            circuitName: u.label || (u.mode === 'PSU_G1' ? `Zdroj 24V DC (z ${ownerIt.tag})` : `Ovládací prvok (z ${ownerIt.tag})`),
+            roomTxt: 'Rozvádzač',
+            cableTxt: u.mode === 'PSU_G1' ? '24V DC' : 'CYA 1,0',
+            phaseTxt: d.phaseTxt || 'L1',
+            modelTxt: `${u.brand || (u.mode === 'PSU_G1' ? 'MEAN WELL' : 'FINDER')} ${u.model || ''}`.trim(),
+            barColor: u.mode === 'PSU_G1' ? '#0284c7' : '#d97706'
+          });
+        }
+        if (u.mode === 'KT_TO_KM' && u.kmTag && !seenTags.has(hcNormTag(u.kmTag))) {
+          const kmT = hcDisplayTag(u.kmTag);
+          seenTags.add(hcNormTag(kmT));
+          finalOut.push({
+            tag: kmT,
+            te: 2,
+            shortSpec: 'Stýkač',
+            circuitName: `Stýkač ovládaný z ${uTag}`,
+            roomTxt: ownerIt.name || '',
+            cableTxt: ownerIt.cable || '',
+            phaseTxt: d.phaseTxt || 'L1',
+            modelTxt: 'NOARK Ex9CH',
+            barColor: '#475569'
+          });
+        }
+      } else {
+        finalOut.push(d);
+      }
+    });
+
+    // Uprav farbu a popis pre ovládacie prvky z CONTROL listu
+    finalOut.forEach(d => {
+      if (/^(KT|KA|G)\d+/i.test(d.tag)) {
+        if (d.tag.toUpperCase().startsWith('G')) d.barColor = '#0284c7';
+        else d.barColor = '#d97706';
+        if (!d.shortSpec || d.shortSpec === '0A') {
+          d.shortSpec = d.tag.toUpperCase().startsWith('G') ? '24V DC' : (d.tag.toUpperCase().startsWith('KT') ? 'Čas. relé' : 'Relé');
+        }
+      }
+    });
+
+    return finalOut;
+  };
+}
+
+/* Chráň výpočet fázového zaťaženia pred ovládacími listami */
+if (typeof normalizeSheetRcdStates === 'function') {
+  const _prevNormRcdM18 = normalizeSheetRcdStates;
+  normalizeSheetRcdStates = function(sheet) {
+    if (hcIsControlSheet(sheet)) return;
+    return _prevNormRcdM18(sheet);
+  };
+}
+
+if (typeof analyzePhasesAndRcdProtection === 'function') {
+  const _prevAnalyzeM18 = analyzePhasesAndRcdProtection;
+  analyzePhasesAndRcdProtection = function(proj) {
+    if (!proj || !Array.isArray(proj.sheets)) return _prevAnalyzeM18(proj);
+    const origSheets = proj.sheets;
+    proj.sheets = origSheets.filter(s => !hcIsControlSheet(s));
+    try {
+      return _prevAnalyzeM18(proj);
+    } finally {
+      proj.sheets = origSheets;
+    }
+  };
+}
+
+if (typeof autoBalancePhasesAllSheets === 'function') {
+  const _prevBalM18 = autoBalancePhasesAllSheets;
+  autoBalancePhasesAllSheets = function() {
+    const origSheets = project.sheets;
+    project.sheets = origSheets.filter(s => !hcIsControlSheet(s));
+    try {
+      _prevBalM18();
+    } finally {
+      project.sheets = origSheets;
+      hcSyncControlSheetsPhysicalItems(project);
+      saveLocal();
+      renderAll();
+    }
+  };
+}
+
+/* ============================================================================
+   ČASŤ A: NASTAVENIE A VYKRESLENIE PRVKU POD ISTIČOM V SILOVEJ SCHÉME (FA5 -> G1, FA6 -> OVL.)
+============================================================================ */
+function hcSetBreakerUnderMode(modeVal) {
+  const found = findSelectedItem();
+  if (!found || hcIsControlSheet(found.sheet)) return;
+  const it = found.item;
+  if (!it.underSpec) it.underSpec = {};
+  it.underSpec.mode = modeVal;
+
+  if (modeVal === 'PSU_G1') {
+    if (!it.underSpec.tag) it.underSpec.tag = 'G1';
+    if (!it.underSpec.brand) it.underSpec.brand = 'MEAN WELL';
+    if (!it.underSpec.model) it.underSpec.model = 'HDR-30-24 (24V DC / 1.5A)';
+    if (!it.underSpec.te) it.underSpec.te = 2;
+    if (!it.underSpec.pvW) it.underSpec.pvW = 3.2;
+    if (!it.underSpec.label) it.underSpec.label = 'Napájací zdroj 230V AC / 24V DC';
+    if (!it.name || it.name.toUpperCase().includes('ISTIČ')) it.name = 'NAPÁJANIE ZDROJA 24V DC (G1)';
+  } else if (modeVal === 'CTRL_FEED') {
+    if (!it.underSpec.label) it.underSpec.label = '230V AC pre ovládanie vetrania / EPS';
+    if (!it.name || it.name.toUpperCase().includes('ISTIČ')) it.name = 'NAPÁJANIE OVLÁDANIA VETRANIA';
+  } else if (modeVal === 'KT_ONLY' || modeVal === 'KT_TO_KM') {
+    if (!it.underSpec.tag || it.underSpec.tag.startsWith('G')) it.underSpec.tag = 'KT1';
+    if (!it.underSpec.brand || it.underSpec.brand === 'MEAN WELL') it.underSpec.brand = 'FINDER';
+    if (!it.underSpec.model || it.underSpec.model.includes('HDR')) it.underSpec.model = '80.01.0.240.0000';
+    if (!it.underSpec.timeSetting) it.underSpec.timeSetting = '10 s (AI)';
+    if (!it.underSpec.te) it.underSpec.te = 1;
+    if (modeVal === 'KT_TO_KM' && !it.underSpec.kmTag) it.underSpec.kmTag = 'KM1';
+  } else if (modeVal === 'KA_ONLY') {
+    if (!it.underSpec.tag || it.underSpec.tag.startsWith('G')) it.underSpec.tag = 'KA1';
+    it.underSpec.brand = it.underSpec.brand || 'FINDER';
+    it.underSpec.model = it.underSpec.model || '40.52 + 95.85 (24V DC)';
+    it.underSpec.coilVoltage = it.underSpec.coilVoltage || '24V DC';
+    it.underSpec.te = 1;
+  }
+
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+function hcUpdateBreakerUnderField(key, val) {
+  const found = findSelectedItem();
+  if (!found || !found.item) return;
+  if (!found.item.underSpec) found.item.underSpec = { mode: 'NONE' };
+  found.item.underSpec[key] = (key === 'te' || key === 'pvW') ? (Number(val) || 1) : val;
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderCanvas();
+  if (typeof renderSheetTabs === 'function') renderSheetTabs();
+}
+
+/* Vykreslenie zdroja G1, šípky Ovládania alebo časového relé KT priamo do stĺpca Silovej schémy */
+function hcBuildUnderBreakerSvgOverlay(it, xMid, busY, cols, is3P, ctrlRefs) {
+  if (!it) return '';
+  let out = '';
+
+  // 1. Ak má tento stĺpec silový stýkač KM (v slot2/slot3 alebo samostatný CONTACTOR), dopíš mu krížový odkaz na cievku z Ovládacej schémy!
+  const kmCandidates = [];
+  if (it.kind === 'CONTACTOR') kmCandidates.push(it.tag);
+  if (it.slot2 === 'CONTACTOR') kmCandidates.push(it.slot2Tag || 'KM');
+  if (it.slot3 === 'CONTACTOR') kmCandidates.push(it.slot3Tag || 'KM');
+  kmCandidates.forEach(rawKm => {
+    const cLoc = ctrlRefs?.coilLocations?.[hcNormTag(rawKm)];
+    if (cLoc) {
+      out += `
+        <g>
+          <rect x="${xMid + 13}" y="388" width="38" height="18" rx="2.5" fill="#ecfdf5" stroke="#059669" stroke-width="1"/>
+          <text x="${xMid + 32}" y="396" font-size="6.3" font-weight="900" fill="#065f46" text-anchor="middle">Cievka ${escSvg(cLoc.ref)}</text>
+          <text x="${xMid + 32}" y="403.5" font-size="5.9" font-weight="800" fill="#047857" text-anchor="middle">← ${escSvg(trunc(cLoc.drivenByTxt || 'OVL', 9))}</text>
+        </g>
+      `;
+    }
+  });
+
+  // 2. Samostatne vložený prvok z katalógu PSU_24V / TIME_RELAY / AUX_RELAY priamo v stĺpci
+  const mode = it.underSpec?.mode || (it.kind === 'PSU_24V' ? 'STANDALONE_PSU' : (it.kind === 'TIME_RELAY' ? 'STANDALONE_KT' : (it.kind === 'AUX_RELAY' ? 'STANDALONE_KA' : 'NONE')));
+  if (!mode || mode === 'NONE') return out;
+
+  const u = it.underSpec || {};
+  const bNorm = hcNormTag(it.tag);
+
+  // A) Napájací zdroj 230V AC / 24V DC (napr. FA5 -> G1 Mean Well)
+  if (mode === 'PSU_G1' || mode === 'STANDALONE_PSU') {
+    const gTag = hcDisplayTag(mode === 'STANDALONE_PSU' ? it.tag : (u.tag || 'G1'));
+    const gModel = mode === 'STANDALONE_PSU' ? (it.customModel || 'HDR-30-24') : (u.model || 'HDR-30-24');
+    const gRefs = (ctrlRefs?.sourceUsages?.[hcNormTag(gTag)] || []).concat(ctrlRefs?.sourceUsages?.[bNorm] || []);
+    const refTxt = gRefs.length ? `→ Ovl. ${gRefs[0]}` : '+24V DC / 0V';
+
+    // N-vodič zo zbernice N do vstupu zdroja G1
+    if (busY?.N) {
+      const nx = xMid + 14;
+      out += `<circle cx="${nx}" cy="${busY.N}" r="2.6" fill="${cols.COL_N}"/>`;
+      out += `<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="352" stroke="${cols.COL_N}" stroke-width="1.25"/>`;
+    }
+
+    // Značka AC/DC zdroja G1 (y = 352..402) + zakrytie pôvodnej čiary pod ním
+    out += `
+      <rect x="${xMid - 34}" y="348" width="76" height="131" fill="#ffffff"/>
+      <line x1="${xMid}" y1="330" x2="${xMid}" y2="352" stroke="#0f172a" stroke-width="1.45"/>
+      <rect x="${xMid - 24}" y="352" width="52" height="46" rx="2.5" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+      <line x1="${xMid - 24}" y1="398" x2="${xMid + 28}" y2="352" stroke="#0f172a" stroke-width="1.1"/>
+      <text x="${xMid - 14}" y="366" font-size="8.5" font-weight="900" fill="#0f172a">~</text>
+      <text x="${xMid - 19}" y="375" font-size="6.2" font-weight="800" fill="#475569">230V</text>
+      <text x="${xMid + 11}" y="388" font-size="8.5" font-weight="900" fill="#b91c1c">=</text>
+      <text x="${xMid + 3}" y="395.5" font-size="6.2" font-weight="800" fill="#b91c1c">24VDC</text>
+      <text x="${xMid - 27}" y="366" font-size="8.8" font-weight="900" fill="#0284c7" text-anchor="end">${escSvg(gTag)}</text>
+      <text x="${xMid - 27}" y="376" font-size="6.4" font-weight="700" fill="#334155" text-anchor="end">${escSvg(trunc(gModel, 14))}</text>
+
+      <line x1="${xMid - 5}" y1="398" x2="${xMid - 5}" y2="452" stroke="#c2410c" stroke-width="1.5"/>
+      <line x1="${xMid + 9}" y1="398" x2="${xMid + 9}" y2="452" stroke="#0369a1" stroke-width="1.35" stroke-dasharray="4,2"/>
+      <text x="${xMid - 8}" y="426" font-size="6.5" font-weight="900" fill="#c2410c" text-anchor="end">+24V</text>
+      <text x="${xMid + 12}" y="426" font-size="6.5" font-weight="800" fill="#0369a1">0V</text>
+      <rect x="${xMid - 34}" y="452" width="72" height="19" rx="3" fill="#fff7ed" stroke="#ea580c" stroke-width="1.2"/>
+      <text x="${xMid + 2}" y="464" font-size="7.2" font-weight="900" fill="#9a3412" text-anchor="middle">${escSvg(refTxt)}</text>
+    `;
+    return out;
+  }
+
+  // B) Vývod z ističa (napr. FA6) priamo do Ovládacej schémy 230V AC
+  if (mode === 'CTRL_FEED') {
+    const fRefs = ctrlRefs?.sourceUsages?.[bNorm] || [];
+    const refBadge = fRefs.length ? `→ OVLÁDANIE ${fRefs[0]}` : '→ OVLÁDACIA ČASŤ';
+    const subLbl = trunc(u.label || '230V AC (KT / KM)', 20);
+    out += `
+      <rect x="${xMid - 38}" y="426" width="80" height="54" fill="#ffffff"/>
+      <line x1="${xMid}" y1="418" x2="${xMid}" y2="442" stroke="#0f172a" stroke-width="1.5"/>
+      <polygon points="${xMid - 4},439 ${xMid + 4},439 ${xMid},446" fill="#0f172a"/>
+      <rect x="${xMid - 38}" y="447" width="78" height="24" rx="3" fill="#fefce8" stroke="#d97706" stroke-width="1.25"/>
+      <text x="${xMid + 1}" y="457.5" font-size="7.1" font-weight="900" fill="#92400e" text-anchor="middle">${escSvg(refBadge)}</text>
+      <text x="${xMid + 1}" y="466.5" font-size="6.1" font-weight="700" fill="#475569" text-anchor="middle">${escSvg(subLbl)}</text>
+    `;
+    return out;
+  }
+
+  // C) Časové relé KT (príp. KT -> KM) alebo Pomocné relé KA priamo v stĺpci pod ističom
+  if (mode === 'KT_ONLY' || mode === 'KT_TO_KM' || mode === 'KA_ONLY' || mode === 'STANDALONE_KT' || mode === 'STANDALONE_KA') {
+    const isKa = mode === 'KA_ONLY' || mode === 'STANDALONE_KA';
+    const rTag = hcDisplayTag(mode.startsWith('STANDALONE') ? it.tag : (u.tag || (isKa ? 'KA1' : 'KT1')));
+    const rTime = isKa ? (u.coilVoltage || '24V DC') : (u.timeSetting || '10 s');
+    const hasKm = mode === 'KT_TO_KM';
+
+    out += `
+      <rect x="${xMid - 28}" y="336" width="60" height="${hasKm ? 96 : 46}" fill="#ffffff"/>
+      <rect x="${xMid - 18}" y="340" width="38" height="32" rx="2" fill="${isKa ? '#fff7ed' : '#fefce8'}" stroke="#0f172a" stroke-width="1.4"/>
+      ${!isKa ? `
+        <line x1="${xMid - 8}" y1="340" x2="${xMid - 8}" y2="372" stroke="#0f172a" stroke-width="1"/>
+        <line x1="${xMid - 18}" y1="348" x2="${xMid - 8}" y2="364" stroke="#0f172a" stroke-width="0.9"/>
+        <line x1="${xMid - 8}" y1="348" x2="${xMid - 18}" y2="364" stroke="#0f172a" stroke-width="0.9"/>
+      ` : ''}
+      <text x="${xMid + 5}" y="354" font-size="7.6" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(rTag)}</text>
+      <text x="${xMid + 5}" y="365" font-size="6.4" font-weight="800" fill="#b45309" text-anchor="middle">${escSvg(trunc(rTime, 9))}</text>
+    `;
+
+    if (hasKm) {
+      const kmT = hcDisplayTag(u.kmTag || 'KM1');
+      out += `
+        <line x1="${xMid}" y1="372" x2="${xMid}" y2="392" stroke="#0f172a" stroke-width="1.4"/>
+        <circle cx="${xMid}" cy="392" r="1.9" fill="#0f172a"/>
+        <line x1="${xMid}" y1="416" x2="${xMid - 6}" y2="394" stroke="#0f172a" stroke-width="1.6"/>
+        <rect x="${xMid - 28}" y="396" width="16" height="14" rx="1.5" fill="#f1f5f9" stroke="#0f172a" stroke-width="1.1"/>
+        <line x1="${xMid - 12}" y1="403" x2="${xMid - 3}" y2="403" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>
+        <line x1="${xMid - 20}" y1="372" x2="${xMid - 20}" y2="396" stroke="#d97706" stroke-width="1" stroke-dasharray="2,2"/>
+        <text x="${xMid - 20}" y="406" font-size="6.2" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(kmT)}</text>
+        <line x1="${xMid}" y1="416" x2="${xMid}" y2="434" stroke="#0f172a" stroke-width="1.4"/>
+      `;
+    } else {
+      out += `<line x1="${xMid}" y1="372" x2="${xMid}" y2="384" stroke="#0f172a" stroke-width="1.4"/>`;
+    }
+    return out;
+  }
+
+  return out;
+}
+
+/* ============================================================================
+   ČASŤ B: SPRÁVA OVLÁDACÍCH LISTOV, PRVKOV (KA, KT, G1) A PRÚDOVÝCH CIEST (1..10)
+============================================================================ */
+function hcNextDeviceTag(prefix) {
+  const used = new Set();
+  (project?.sheets || []).forEach(sh => {
+    (sh.items || []).forEach(it => { if (it.tag) used.add(hcNormTag(it.tag)); if (it.underSpec?.tag) used.add(hcNormTag(it.underSpec.tag)); });
+    (sh.ctrlDevices || []).forEach(d => { if (d.tag) used.add(hcNormTag(d.tag)); });
+  });
+  let n = 1;
+  while (used.has(`${prefix.toUpperCase()}${n}`)) n++;
+  return `${prefix.toUpperCase()}${n}`;
+}
+
+function hcCreateControlSheet(withEpsPreset = false) {
+  const ctrlCount = (project.sheets || []).filter(s => hcIsControlSheet(s)).length + 1;
+  const newSheet = {
+    id: 'ctrl_sh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    title: `Ovládacia schéma ${ctrlCount} (EPS / VZT)`,
+    sheetKind: 'CONTROL',
+    earthing: '230V/24VDC',
+    items: [],
+    ctrlDevices: [],
+    ctrlRungs: []
+  };
+
+  project.sheets.push(newSheet);
+  project.activeTab = newSheet.id;
+
+  if (withEpsPreset) {
+    hcBuildEpsVentilationPresetOnSheet(newSheet, false);
+  } else {
+    // Základné štartovacie prvky a prvé 2 cesty
+    const pRefs = hcCollectPowerReferences(project);
+    const defFa = pRefs.breakers[pRefs.breakers.length - 1]?.tag || 'FA6';
+    const kaTag = hcNextDeviceTag('KA');
+    const ktTag = hcNextDeviceTag('KT');
+    const kmTag = pRefs.contactors[0]?.rawTag || 'KM1';
+
+    newSheet.ctrlDevices.push(
+      { id: 'cd_' + Date.now() + '_1', devType: 'AUX_RELAY', tag: kaTag, brand: 'FINDER', model: '40.52 + 95.85', coilVoltage: '24V DC', timeSetting: '', te: 1, pvW: 0.9, label: 'Väzobné relé EPS Aritech' },
+      { id: 'cd_' + Date.now() + '_2', devType: 'TIME_RELAY', tag: ktTag, brand: 'FINDER', model: '80.01.0.240.0000', coilVoltage: '230V AC', funcCode: 'AI', timeSetting: '5 s', te: 1, pvW: 1.2, label: 'Časové relé vetrania 1' }
+    );
+
+    newSheet.ctrlRungs.push(
+      {
+        id: 'rg_' + Date.now() + '_1',
+        sourceType: 'EPS_24V',
+        sourceTag: 'EPS Aritech',
+        contacts: [],
+        targetKind: 'AUX_RELAY',
+        targetTag: kaTag,
+        coilMode: 'A1_A2',
+        wireSpec: 'J-Y(St)Y 2x2x0,8',
+        description: 'Príjem 24V DC signálu z ústredne EPS Aritech'
+      },
+      {
+        id: 'rg_' + Date.now() + '_2',
+        sourceType: 'FA_230V',
+        sourceTag: defFa,
+        contacts: [{ tag: kaTag, type: 'NO', pins: '11-14' }],
+        targetKind: 'TIME_RELAY',
+        targetTag: ktTag,
+        coilMode: 'A1_A2',
+        wireSpec: 'CYA 1,0 čierna',
+        description: `Spustenie časového relé ${ktTag} po zopnutí ${kaTag}`
+      },
+      {
+        id: 'rg_' + Date.now() + '_3',
+        sourceType: 'FA_230V',
+        sourceTag: defFa,
+        contacts: [{ tag: ktTag, type: 'NO_DELAY', pins: '15-18' }],
+        targetKind: 'CONTACTOR',
+        targetTag: kmTag,
+        coilMode: 'A1_A2',
+        wireSpec: 'CYA 1,0 čierna',
+        description: `Zopnutie silového stýkača ${kmTag} (vetranie)`
+      }
+    );
+    hcSelectedRungId = newSheet.ctrlRungs[0].id;
+  }
+
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+/* 1-klik generátor presne podľa rozvádzača EPS Aritech -> KA1 (24V) -> kaskáda KT1..KTn -> KM1..KMn */
+function hcBuildEpsVentilationPresetOnSheet(targetSheet, confirmFirst = true) {
+  const sh = targetSheet || getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  if (confirmFirst && sh.ctrlRungs?.length > 0) {
+    if (!confirm('Nahradiť aktuálne cesty na tomto ovládacom liste predlohou kaskády EPS Aritech → KA1 → KT1..KTn → KM1..KMn podľa tvojich ističov a stýkačov?')) return;
+  }
+
+  const pRefs = hcCollectPowerReferences(project);
+  // Nájdi FA6 (alebo posledný istič) pre 230V ovládanie a G1 / FA5 pre 24V
+  const fa6Obj = pRefs.breakers.find(b => b.normTag === 'FA6') || pRefs.breakers[pRefs.breakers.length - 1];
+  const faCtrlTag = fa6Obj ? fa6Obj.tag : 'FA6';
+  const kms = pRefs.contactors.length
+    ? pRefs.contactors.map(c => c.rawTag)
+    : ['KM1', 'KM2', 'KM3'];
+
+  const countSteps = Math.min(4, kms.length); // aby sa kaskáda krásne zmestila do 10 stĺpcov listu (1 KA + 4*(KT+KM) = 9 stĺpcov!)
+  sh.ctrlDevices = [];
+  sh.ctrlRungs = [];
+
+  const ka1 = 'KA1';
+  sh.ctrlDevices.push({
+    id: 'cd_ka1_' + Date.now(),
+    devType: 'AUX_RELAY',
+    tag: ka1,
+    brand: 'FINDER',
+    model: '40.52 + 95.85 (24V DC)',
+    coilVoltage: '24V DC',
+    timeSetting: '',
+    te: 1,
+    pvW: 0.9,
+    label: 'Vstupné relé z EPS Aritech (24V DC)'
+  });
+
+  // Cesta 1: Signál z EPS Aritech 24V DC -> cievka KA1
+  sh.ctrlRungs.push({
+    id: 'rg_eps_' + Date.now(),
+    sourceType: 'EPS_24V',
+    sourceTag: 'EPS Aritech',
+    contacts: [],
+    targetKind: 'AUX_RELAY',
+    targetTag: ka1,
+    coilMode: 'A1_A2',
+    wireSpec: 'J-Y(St)Y 2x2x0,8',
+    description: 'Signál požiarneho vetrania 24V DC z EPS Aritech'
+  });
+
+  // Kaskáda: KA1 -> KT1 -> KM1, KT1 -> KT2 -> KM2 ...
+  for (let i = 0; i < countSteps; i++) {
+    const ktTag = `KT${i + 1}`;
+    const kmTag = kms[i] || `KM${i + 1}`;
+    const prevTriggerTag = i === 0 ? ka1 : `KT${i}`;
+    const prevContactType = i === 0 ? 'NO' : 'NO_DELAY';
+    const prevPins = i === 0 ? '11-14' : '15-18';
+    const delaySec = `${(i + 1) * 5} s`;
+
+    sh.ctrlDevices.push({
+      id: `cd_kt_${i}_${Date.now()}`,
+      devType: 'TIME_RELAY',
+      tag: ktTag,
+      brand: 'FINDER',
+      model: '80.01.0.240.0000',
+      coilVoltage: '230V AC',
+      funcCode: 'AI',
+      timeSetting: delaySec,
+      te: 1,
+      pvW: 1.2,
+      label: `Časové relé stupňa ${i + 1} (${kmTag})`
+    });
+
+    // Cesta pre cievku časového relé KTi
+    sh.ctrlRungs.push({
+      id: `rg_kt_${i}_${Date.now()}`,
+      sourceType: i === 0 ? 'FA_230V' : 'PREV_NODE',
+      sourceTag: faCtrlTag,
+      contacts: i === 0 ? [{ tag: prevTriggerTag, type: prevContactType, pins: prevPins }] : [],
+      targetKind: 'TIME_RELAY',
+      targetTag: ktTag,
+      coilMode: 'A1_A2',
+      wireSpec: 'CYA 1,0 čierna',
+      description: i === 0
+        ? `Spustenie časovača ${ktTag} kontaktom ${ka1}`
+        : `Posun signálu z ${prevTriggerTag} do časovača ${ktTag} (${delaySec})`
+    });
+
+    // Cesta pre zopnutie stýkača KMi (a prípadné pokračovanie do ďalšieho KT cez PREV_NODE!)
+    sh.ctrlRungs.push({
+      id: `rg_km_${i}_${Date.now()}`,
+      sourceType: 'FA_230V',
+      sourceTag: faCtrlTag,
+      contacts: [{ tag: ktTag, type: 'NO_DELAY', pins: '15-18' }],
+      targetKind: 'CONTACTOR',
+      targetTag: kmTag,
+      coilMode: 'A1_A2',
+      wireSpec: 'CYA 1,0 čierna',
+      description: `Zopnutie silového stýkača ${kmTag} po ${delaySec}`
+    });
+  }
+
+  hcSelectedRungId = sh.ctrlRungs[0]?.id || null;
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+function hcAddCtrlDeviceQuick(devType) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  const prefix = devType === 'PSU_24V' ? 'G' : (devType === 'TIME_RELAY' ? 'KT' : 'KA');
+  const tag = hcNextDeviceTag(prefix);
+  sh.ctrlDevices.push({
+    id: 'cd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    devType,
+    tag,
+    brand: devType === 'PSU_24V' ? 'MEAN WELL' : 'FINDER',
+    model: devType === 'PSU_24V' ? 'HDR-30-24 (24V DC)' : (devType === 'TIME_RELAY' ? '80.01.0.240.0000' : '40.52 + 95.85'),
+    coilVoltage: devType === 'AUX_RELAY' ? '24V DC' : '230V AC',
+    funcCode: devType === 'TIME_RELAY' ? 'AI' : '',
+    timeSetting: devType === 'TIME_RELAY' ? '10 s' : '',
+    te: devType === 'PSU_24V' ? 2 : 1,
+    pvW: devType === 'PSU_24V' ? 3.2 : (devType === 'TIME_RELAY' ? 1.2 : 0.9),
+    label: devType === 'PSU_24V' ? 'Napájací zdroj 24V DC' : (devType === 'TIME_RELAY' ? `Časové relé ${tag}` : `Pomocné relé ${tag}`)
+  });
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+function hcDeleteCtrlDevice(devId) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  sh.ctrlDevices = (sh.ctrlDevices || []).filter(d => d.id !== devId);
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+function hcUpdateCtrlDeviceField(devId, key, val) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  const d = (sh.ctrlDevices || []).find(x => x.id === devId);
+  if (!d) return;
+  d[key] = (key === 'te' || key === 'pvW') ? (Number(val) || 1) : val;
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderCanvas();
+  renderSidebarList();
+}
+
+function hcAddCtrlRung() {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  if ((sh.ctrlRungs || []).length >= 10) {
+    if (!confirm('Štandardný výkres má 10 stĺpcov (pre 11+ ciest odporúčame pridať ďalší Ovládací list hore v lište). Pridať aj tak stĺpec č. ' + (sh.ctrlRungs.length + 1) + '?')) return;
+  }
+  const pRefs = hcCollectPowerReferences(project);
+  const defFa = pRefs.breakers[pRefs.breakers.length - 1]?.tag || 'FA6';
+  const firstKt = sh.ctrlDevices?.find(d => d.devType === 'TIME_RELAY')?.tag || 'KT1';
+  const firstKm = pRefs.contactors[0]?.rawTag || 'KM1';
+
+  const nr = {
+    id: 'rg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    sourceType: 'FA_230V',
+    sourceTag: defFa,
+    contacts: [{ tag: firstKt, type: 'NO_DELAY', pins: '15-18' }],
+    targetKind: 'CONTACTOR',
+    targetTag: firstKm,
+    coilMode: 'A1_A2',
+    wireSpec: 'CYA 1,0 čierna',
+    description: 'Ovládacia cesta'
+  };
+  sh.ctrlRungs.push(nr);
+  hcSelectedRungId = nr.id;
+  saveLocal();
+  renderAll();
+}
+
+function hcDuplicateCtrlRung(rungId) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  const idx = sh.ctrlRungs.findIndex(r => r.id === rungId);
+  if (idx < 0) return;
+  const copy = JSON.parse(JSON.stringify(sh.ctrlRungs[idx]));
+  copy.id = 'rg_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+  sh.ctrlRungs.splice(idx + 1, 0, copy);
+  hcSelectedRungId = copy.id;
+  saveLocal();
+  renderAll();
+}
+
+function hcMoveCtrlRung(rungId, dir) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  const idx = sh.ctrlRungs.findIndex(r => r.id === rungId);
+  const to = idx + dir;
+  if (idx < 0 || to < 0 || to >= sh.ctrlRungs.length) return;
+  const [moved] = sh.ctrlRungs.splice(idx, 1);
+  sh.ctrlRungs.splice(to, 0, moved);
+  saveLocal();
+  renderAll();
+}
+
+function hcDeleteCtrlRung(rungId) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  sh.ctrlRungs = sh.ctrlRungs.filter(r => r.id !== rungId);
+  if (hcSelectedRungId === rungId) hcSelectedRungId = sh.ctrlRungs[0]?.id || null;
+  saveLocal();
+  renderAll();
+}
+
+function hcSelectCtrlRung(rungId) {
+  hcSelectedRungId = rungId;
+  if (typeof switchRightTab === 'function') {
+    try { switchRightTab('edit'); } catch (_) {}
+  }
+  renderSidebarList();
+  renderInspector();
+  renderCanvas();
+}
+
+function hcUpdateRungField(rungId, key, val) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  const r = sh.ctrlRungs.find(x => x.id === rungId);
+  if (!r) return;
+  r[key] = val;
+  if (key === 'sourceType') {
+    const pRefs = hcCollectPowerReferences(project);
+    if (val === 'EPS_24V') r.sourceTag = 'EPS Aritech';
+    else if (val === 'G1_24V') r.sourceTag = pRefs.powerSources24[0]?.tag || sh.ctrlDevices.find(d => d.devType === 'PSU_24V')?.tag || 'G1';
+    else if (val === 'FA_230V' && (!r.sourceTag || r.sourceTag === 'EPS Aritech' || r.sourceTag.startsWith('G'))) {
+      r.sourceTag = pRefs.breakers[pRefs.breakers.length - 1]?.tag || 'FA6';
+    }
+  }
+  saveLocal();
+  renderSidebarList();
+  renderCanvas();
+  if (key === 'sourceType' || key === 'targetKind' || key === 'targetTag') renderInspector();
+}
+
+function hcAddRungContact(rungId) {
+  const sh = getActiveSheet();
+  const r = sh?.ctrlRungs?.find(x => x.id === rungId);
+  if (!r) return;
+  if (!Array.isArray(r.contacts)) r.contacts = [];
+  if (r.contacts.length >= 3) return alert('V jednom stĺpci sú povolené maximálne 3 sériové kontakty pod sebou.');
+  const defTag = sh.ctrlDevices?.[0]?.tag || 'KA1';
+  const isKt = defTag.toUpperCase().startsWith('KT');
+  r.contacts.push({ tag: defTag, type: isKt ? 'NO_DELAY' : 'NO', pins: isKt ? '15-18' : '11-14' });
+  saveLocal();
+  renderInspector();
+  renderCanvas();
+}
+
+function hcUpdateRungContact(rungId, cIdx, key, val) {
+  const sh = getActiveSheet();
+  const r = sh?.ctrlRungs?.find(x => x.id === rungId);
+  if (!r || !r.contacts?.[cIdx]) return;
+  r.contacts[cIdx][key] = val;
+  if (key === 'tag') {
+    const up = String(val || '').toUpperCase();
+    if (up.startsWith('KT')) {
+      r.contacts[cIdx].type = 'NO_DELAY';
+      r.contacts[cIdx].pins = '15-18';
+    } else if (up.startsWith('KA')) {
+      r.contacts[cIdx].type = 'NO';
+      r.contacts[cIdx].pins = '11-14';
+    } else if (up.startsWith('KM')) {
+      r.contacts[cIdx].type = 'NO';
+      r.contacts[cIdx].pins = '13-14';
+    }
+  }
+  if (key === 'type') {
+    if (val === 'NC_DELAY') r.contacts[cIdx].pins = '15-16';
+    else if (val === 'NO_DELAY') r.contacts[cIdx].pins = '15-18';
+    else if (val === 'NC') r.contacts[cIdx].pins = '11-12';
+  }
+  saveLocal();
+  renderInspector();
+  renderCanvas();
+}
+
+function hcRemoveRungContact(rungId, cIdx) {
+  const sh = getActiveSheet();
+  const r = sh?.ctrlRungs?.find(x => x.id === rungId);
+  if (!r || !r.contacts) return;
+  r.contacts.splice(cIdx, 1);
+  saveLocal();
+  renderInspector();
+  renderCanvas();
+}
+
+function hcDeleteActiveControlSheet() {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+  if (!confirm(`Naozaj vymazať celý ovládací list "${sh.title}"?`)) return;
+  project.sheets = project.sheets.filter(s => s.id !== sh.id);
+  project.activeTab = project.sheets[0]?.id || 'cover';
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+/* ============================================================================
+   ČASŤ C: VYKRESLENIE A3 VÝKRESU OVLÁDACEJ SCHÉMY (STN EN 60617 + KRÍŽOVÉ ODKAZY)
+============================================================================ */
+function hcFindControlDeviceMeta(tagStr, proj) {
+  const n = hcNormTag(tagStr);
+  for (const s of (proj?.sheets || [])) {
+    if (hcIsControlSheet(s)) {
+      const f = (s.ctrlDevices || []).find(d => hcNormTag(d.tag) === n);
+      if (f) return f;
+    } else {
+      for (const it of (s.items || [])) {
+        if (it.underSpec && hcNormTag(it.underSpec.tag) === n) return it.underSpec;
+      }
+    }
+  }
+  return null;
+}
+
+function hcBuildRungTableItems(sh, proj) {
+  // Skopíruj všetky existujúce kľúče vzorovej položky zo silového listu, aby spodná tabuľka sedela na 100%
+  const sample = proj?.sheets?.find(s => !hcIsControlSheet(s))?.items?.[0] || {};
+  const sampleKeys = Object.keys(sample);
+  const pRefs = hcCollectPowerReferences(proj);
+  const cRefs = hcCollectControlCrossRefs(proj);
+
+  return (sh.ctrlRungs || []).map((r, idx) => {
+    const chainTxt = (r.contacts || []).map(c => hcDisplayTag(c.tag)).join(' → ');
+    const srcLbl = r.sourceType === 'EPS_24V' ? 'EPS 24V' : (r.sourceType === 'PREV_NODE' ? `Uzol stĺp. ${idx}` : hcDisplayTag(r.sourceTag || 'FA'));
+    const fromToStr = [srcLbl, chainTxt, hcDisplayTag(r.targetTag || '-X')].filter(Boolean).join(' → ');
+
+    let modelLine = '';
+    const devMeta = hcFindControlDeviceMeta(r.targetTag, proj);
+    if (r.targetKind === 'CONTACTOR') {
+      const pKm = pRefs.contactors.find(c => c.normTag === hcNormTag(r.targetTag));
+      modelLine = pKm ? `Cievka ${r.targetTag} (Sil. ${pKm.ref})` : `Cievka stýkača ${r.targetTag}`;
+    } else if (devMeta) {
+      modelLine = `${devMeta.brand || 'FINDER'} ${devMeta.model || ''}`.trim();
+    } else {
+      modelLine = r.targetTag || 'Výstup';
+    }
+
+    const rowObj = {
+      id: 'tbl_' + r.id,
+      kind: 'MCB',
+      isIncoming: false,
+      poles: '1P',
+      phases: ['L1'],
+      current: 6,
+      curve: 'B',
+      name: r.description || `Cesta ${idx + 1}`,
+      circuitName: r.description || `Cesta ${idx + 1}`,
+      cable: r.wireSpec || 'CYA 1,0',
+      tag: hcDisplayTag(r.targetTag || `-X${idx + 1}`),
+      dest: fromToStr,
+      target: fromToStr,
+      location: fromToStr,
+      room: fromToStr,
+      fromTo: fromToStr,
+      brand: '',
+      customModel: modelLine,
+      typeLabel: modelLine,
+      rating: devMeta?.timeSetting || devMeta?.coilVoltage || '',
+      term: ''
+    };
+    sampleKeys.forEach(k => { if (rowObj[k] === undefined) rowObj[k] = ''; });
+    return rowObj;
+  });
+}
+
+function hcDrawContactSymbolSvg(cx, topY, contact, ctrlRefs, proj) {
+  const botY = topY + 30;
+  const tag = hcDisplayTag(contact.tag || 'KA1');
+  const pins = String(contact.pins || '11-14').split('-');
+  const pTop = pins[0] || '11';
+  const pBot = pins[1] || '14';
+  const isNc = contact.type === 'NC' || contact.type === 'NC_DELAY';
+  const isDelay = contact.type === 'NO_DELAY' || contact.type === 'NC_DELAY';
+
+  const coilOrigin = ctrlRefs?.coilLocations?.[hcNormTag(tag)]?.ref || '';
+  const devMeta = hcFindControlDeviceMeta(tag, proj);
+  const timeTxt = isDelay ? (devMeta?.timeSetting || '') : '';
+
+  let g = '';
+  // Čísla svoriek kontaktu (napr. 11/14 alebo 15/18)
+  g += `<text x="${cx + 4}" y="${topY - 2}" font-size="6.2" font-weight="700" fill="#475569">${escSvg(pTop)}</text>`;
+  g += `<text x="${cx + 4}" y="${botY + 7}" font-size="6.2" font-weight="700" fill="#475569">${escSvg(pBot)}</text>`;
+
+  // Rameno kontaktu podľa STN EN 60617
+  g += `<circle cx="${cx}" cy="${topY}" r="1.8" fill="#0f172a"/>`;
+  g += `<circle cx="${cx}" cy="${botY}" r="1.8" fill="#0f172a"/>`;
+  if (isNc) {
+    g += `<line x1="${cx}" y1="${topY}" x2="${cx + 7.5}" y2="${topY}" stroke="#0f172a" stroke-width="1.35"/>`;
+    g += `<line x1="${cx}" y1="${botY}" x2="${cx + 6}" y2="${topY - 2}" stroke="#0f172a" stroke-width="1.55"/>`;
+  } else {
+    g += `<line x1="${cx}" y1="${botY}" x2="${cx - 8.5}" y2="${topY + 2}" stroke="#0f172a" stroke-width="1.55"/>`;
+  }
+
+  // Oblúčik (padáčik) časového oneskorenia pre KT kontakty
+  if (isDelay) {
+    const midY = (topY + botY) / 2;
+    const armX = isNc ? (cx + 3) : (cx - 4.5);
+    g += `<line x1="${armX}" y1="${midY - 1.2}" x2="${cx - 15}" y2="${midY - 1.2}" stroke="#b45309" stroke-width="0.95" stroke-dasharray="2,1.5"/>`;
+    g += `<line x1="${armX}" y1="${midY + 1.2}" x2="${cx - 15}" y2="${midY + 1.2}" stroke="#b45309" stroke-width="0.95" stroke-dasharray="2,1.5"/>`;
+    g += `<path d="M ${cx - 13} ${midY - 5.5} Q ${cx - 18.5} ${midY} ${cx - 13} ${midY + 5.5}" fill="none" stroke="#b45309" stroke-width="1.35"/>`;
+  }
+
+  // Popis kontaktu + spätný odkaz na cievku (/List.Stĺpec)
+  const txtX = isDelay ? (cx - 20) : (cx - 11);
+  g += `<text x="${txtX}" y="${topY + 13}" font-size="8.0" font-weight="900" fill="#1d4ed8" text-anchor="end">${escSvg(tag)}</text>`;
+  if (timeTxt) {
+    g += `<text x="${txtX}" y="${topY + 21.5}" font-size="6.6" font-weight="800" fill="#b45309" text-anchor="end">⏱ ${escSvg(timeTxt)}</text>`;
+  } else if (coilOrigin) {
+    g += `<text x="${txtX}" y="${topY + 21}" font-size="6.3" font-weight="700" fill="#64748b" text-anchor="end">(${escSvg(coilOrigin)})</text>`;
+  }
+
+  return { svg: g, bottomY: botY };
+}
+
+function buildControlSheetSvg(sheet, sheetIdx, totalPages, prevBuilderFn) {
+  const rungs = sheet.ctrlRungs || [];
+  if (!hcSelectedRungId && rungs.length > 0) hcSelectedRungId = rungs[0].id;
+
+  // 1. Nechaj pôvodný generátor vykresliť 100% identický rámik A3, spodnú tabuľku a rohovú pečiatku HelMcore
+  const savedMode = project.mode;
+  const cloneSheet = {
+    ...sheet,
+    sheetKind: 'POWER_TEMPLATE',
+    earthing: 'TN-S',
+    items: hcBuildRungTableItems(sheet, project)
+  };
+  let baseSvg = '';
+  try {
+    project.mode = '1P';
+    baseSvg = prevBuilderFn(cloneSheet, sheetIdx, totalPages);
+  } finally {
+    project.mode = savedMode;
+  }
+
+  // Premeň popis v rohovej pečiatke na OVLÁDACIA SCHÉMA
+  baseSvg = baseSvg
+    .replace(/\(1-PÓL\)|\(3-PÓL\)/g, '(OVLÁDACIA SCHÉMA)')
+    .replace(/>TN-S\s*•\s*[^<]*</g, '>230V AC / 24V DC (EPS &amp; MaR)<');
+
+  const pRefs = hcCollectPowerReferences(project);
+  const cRefs = hcCollectControlCrossRefs(project);
+
+  const colAreaX = 110;
+  const numCols = Math.max(10, rungs.length);
+  const totalDrawW = 1040;
+  const colW = totalDrawW / numCols;
+  const rightEdgeX = colAreaX + totalDrawW - 4;
+
+  // Zisti, ktoré potenciálové zbernice sú na liste použité
+  const uses230 = rungs.some(r => r.sourceType === 'FA_230V' || r.coilMode === 'B1_TRIG' || r.targetKind === 'PSU_24V');
+  const uses24 = rungs.some(r => r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V' || r.targetKind === 'PSU_24V' ||
+    (hcFindControlDeviceMeta(r.targetTag, project)?.coilVoltage || '').includes('24'));
+
+  const faBreakerUsed = rungs.find(r => r.sourceType === 'FA_230V')?.sourceTag || pRefs.breakers[pRefs.breakers.length - 1]?.tag || 'FA6';
+  const faRefObj = pRefs.breakers.find(b => b.normTag === hcNormTag(faBreakerUsed));
+  const faOriginTxt = faRefObj ? `${faRefObj.tag} (${faRefObj.ref})` : faBreakerUsed;
+
+  const g1RefObj = pRefs.powerSources24[0];
+  const g1OriginTxt = g1RefObj ? `${g1RefObj.tag} (${g1RefObj.ref}${g1RefObj.breakerTag ? ' z ' + g1RefObj.breakerTag : ''})` : 'G1 (24V DC)';
+
+  const yL230 = 58;
+  const yP24  = uses230 ? 76 : 62;
+  const yN230 = 416;
+  const yM24  = uses230 ? 430 : 420;
+
+  let s = [];
+  // 2. Vyčisti iba vnútorné kresliace pole (x=110.6..1149.4, y=28.6..482.5) – rámik, spodná tabuľka aj pečiatka ostávajú nedotknuté!
+  s.push(`<rect x="110.6" y="28.6" width="1038.8" height="454.2" fill="#ffffff"/>`);
+
+  // Jemné stĺpcové deliace čiary (1..10)
+  for (let i = 1; i < numCols; i++) {
+    const gx = (colAreaX + i * colW).toFixed(1);
+    s.push(`<line x1="${gx}" y1="29" x2="${gx}" y2="482" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="3,3"/>`);
+  }
+
+  // Horný nadpis ovládacieho listu
+  s.push(`<text x="118" y="42" font-size="8.8" font-weight="900" fill="#0f172a">OVLÁDACIA SCHÉMA ZAPOJENIA — PRÚDOVÉ CESTY (EPS ARITECH / ČASOVÉ RELÉ / STÝKAČE VETRANIA)  |  230V AC (${escSvg(faOriginTxt)})  •  24V DC (${escSvg(g1OriginTxt)})</text>`);
+
+  // Vodorovné potenciálové zbernice
+  if (uses230 || !uses24) {
+    s.push(`<line x1="116" y1="${yL230}" x2="${rightEdgeX}" y2="${yL230}" stroke="#0f172a" stroke-width="1.7"/>`);
+    s.push(`<text x="118" y="${yL230 - 3.5}" font-size="7.3" font-weight="900" fill="#0f172a">L_OVL 230V AC (z ${escSvg(faOriginTxt)})</text>`);
+    s.push(`<text x="${rightEdgeX - 2}" y="${yL230 - 3}" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="end">L (230V)</text>`);
+
+    s.push(`<line x1="116" y1="${yN230}" x2="${rightEdgeX}" y2="${yN230}" stroke="#1d4ed8" stroke-width="1.55"/>`);
+    s.push(`<text x="${rightEdgeX - 2}" y="${yN230 - 3}" font-size="7.5" font-weight="900" fill="#1d4ed8" text-anchor="end">N</text>`);
+  }
+  if (uses24) {
+    s.push(`<line x1="116" y1="${yP24}" x2="${rightEdgeX}" y2="${yP24}" stroke="#c2410c" stroke-width="1.55"/>`);
+    s.push(`<text x="118" y="${yP24 - 3}" font-size="7.2" font-weight="900" fill="#c2410c">+24V DC (${escSvg(g1OriginTxt)})</text>`);
+    s.push(`<text x="${rightEdgeX - 2}" y="${yP24 - 3}" font-size="7.4" font-weight="900" fill="#c2410c" text-anchor="end">+24V</text>`);
+
+    s.push(`<line x1="116" y1="${yM24}" x2="${rightEdgeX}" y2="${yM24}" stroke="#0369a1" stroke-width="1.35" stroke-dasharray="6,2.5"/>`);
+    s.push(`<text x="${rightEdgeX - 2}" y="${yM24 - 3}" font-size="7.3" font-weight="900" fill="#0369a1" text-anchor="end">0V DC</text>`);
+  }
+
+  // Sleduj výšku uzla za kontaktmi predchádzajúceho stĺpca pre režim PREV_NODE (rozvetvenie cesty)
+  let prevBranchNode = null; // { x, y, color, is24V }
+
+  rungs.forEach((r, idx) => {
+    const xLeft = colAreaX + idx * colW;
+    const xMid = Math.round((xLeft + colW / 2) * 10) / 10;
+    const isSel = r.id === hcSelectedRungId;
+
+    if (isSel) {
+      s.push(`<rect class="hc-svg-sel-highlight" x="${(xLeft + 2).toFixed(1)}" y="30" width="${(colW - 4).toFixed(1)}" height="450" rx="4" fill="rgba(56,189,248,0.07)" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="4,3"/>`);
+    }
+
+    const devMeta = hcFindControlDeviceMeta(r.targetTag, project);
+    const targetIs24V = r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V' ||
+      (r.sourceType === 'PREV_NODE' && prevBranchNode?.is24V) ||
+      String(devMeta?.coilVoltage || '').includes('24');
+
+    const wireCol = targetIs24V ? '#c2410c' : '#0f172a';
+    let curY = yL230;
+
+    // 1. HORNÝ ZDROJ PRÚDOVEJ CESTY (ODKIAĽ)
+    if (r.sourceType === 'EPS_24V') {
+      s.push(`<rect x="${xMid - 34}" y="84" width="68" height="20" rx="2.5" fill="#fef2f2" stroke="#dc2626" stroke-width="1.3"/>`);
+      s.push(`<text x="${xMid}" y="93" font-size="6.8" font-weight="900" fill="#991b1b" text-anchor="middle">🔥 EPS ARITECH</text>`);
+      s.push(`<text x="${xMid}" y="101" font-size="6.1" font-weight="800" fill="#b91c1c" text-anchor="middle">Signál +24V (-X_EPS)</text>`);
+      s.push(`<circle cx="${xMid}" cy="107" r="2.3" fill="#fff" stroke="#dc2626" stroke-width="1.2"/>`);
+      curY = 109.3;
+    } else if (r.sourceType === 'G1_24V') {
+      s.push(`<circle cx="${xMid}" cy="${yP24}" r="2.8" fill="#c2410c"/>`);
+      curY = yP24;
+    } else if (r.sourceType === 'PREV_NODE' && prevBranchNode) {
+      s.push(`<circle cx="${prevBranchNode.x}" cy="${prevBranchNode.y}" r="2.8" fill="${prevBranchNode.color}"/>`);
+      s.push(`<line x1="${prevBranchNode.x}" y1="${prevBranchNode.y}" x2="${xMid}" y2="${prevBranchNode.y}" stroke="${prevBranchNode.color}" stroke-width="1.45"/>`);
+      curY = prevBranchNode.y;
+    } else {
+      // Štandardne 230V AC z FA6 (alebo iného zvoleného ističa)
+      s.push(`<circle cx="${xMid}" cy="${yL230}" r="2.8" fill="#0f172a"/>`);
+      if (r.sourceTag && hcNormTag(r.sourceTag) !== hcNormTag(faBreakerUsed)) {
+        const spB = pRefs.breakers.find(b => b.normTag === hcNormTag(r.sourceTag));
+        s.push(`<text x="${xMid + 4}" y="${yL230 + 10}" font-size="6.3" font-weight="800" fill="#334155">${escSvg(r.sourceTag)}${spB ? ' ' + spB.ref : ''}</text>`);
+      }
+      curY = yL230;
+    }
+
+    // 2. SÉRIOVÉ KONTAKTY V CESTE (KADE)
+    const contacts = Array.isArray(r.contacts) ? r.contacts : [];
+    const firstContactTop = 128;
+    const stepSpacing = 58;
+
+    contacts.forEach((c, cIdx) => {
+      const cTop = Math.max(curY + 14, firstContactTop + cIdx * stepSpacing);
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${cTop}" stroke="${wireCol}" stroke-width="1.4"/>`);
+      const drawn = hcDrawContactSymbolSvg(xMid, cTop, c, cRefs, project);
+      s.push(drawn.svg);
+      curY = drawn.bottomY;
+    });
+
+    // Ulož uzol za posledným kontaktom pre prípadné rozvetvenie do vedľajšej cesty (PREV_NODE)
+    const branchNodeY = Math.max(curY + 14, 298);
+    s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${branchNodeY}" stroke="${wireCol}" stroke-width="1.4"/>`);
+    prevBranchNode = { x: xMid, y: branchNodeY, color: wireCol, is24V: targetIs24V };
+    curY = branchNodeY;
+
+    // 3. CIEĽOVÝ PRVOK NA SPODKU CESTY (KAM: Cievka KA / KT / KM / Zdroj G1 / Svorky -X)
+    const coilTopY = 342;
+    const coilBotY = 368;
+    const retBusY = targetIs24V ? (uses24 ? yM24 : yN230) : yN230;
+    const retCol = targetIs24V ? '#0369a1' : '#1d4ed8';
+    const tTag = hcDisplayTag(r.targetTag || 'KM1');
+    const tNorm = hcNormTag(tTag);
+
+    if (r.targetKind === 'PSU_24V') {
+      // Zdroj G1 vykreslený priamo v ovládacej schéme (230V AC -> +24V DC zbernica)
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="332" stroke="#0f172a" stroke-width="1.45"/>`);
+      s.push(`<rect x="${xMid - 22}" y="332" width="44" height="40" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>`);
+      s.push(`<line x1="${xMid - 22}" y1="372" x2="${xMid + 22}" y2="332" stroke="#0f172a" stroke-width="1.1"/>`);
+      s.push(`<text x="${xMid - 12}" y="346" font-size="8" font-weight="900">~</text>`);
+      s.push(`<text x="${xMid + 8}" y="366" font-size="8" font-weight="900" fill="#c2410c">=</text>`);
+      s.push(`<text x="${xMid - 25}" y="352" font-size="8.2" font-weight="900" fill="#0284c7" text-anchor="end">${escSvg(tTag)}</text>`);
+      s.push(`<line x1="${xMid}" y1="372" x2="${xMid}" y2="${yN230}" stroke="#1d4ed8" stroke-width="1.4"/>`);
+      s.push(`<circle cx="${xMid}" cy="${yN230}" r="2.6" fill="#1d4ed8"/>`);
+    } else if (r.targetKind === 'TERMINAL') {
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="394" stroke="${wireCol}" stroke-width="1.4"/>`);
+      s.push(`<circle cx="${xMid}" cy="398" r="3.2" fill="#fff" stroke="${wireCol}" stroke-width="1.4"/>`);
+      s.push(`<text x="${xMid}" y="410" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+    } else {
+      const isKtCoil = r.targetKind === 'TIME_RELAY';
+      const isB1Trig = isKtCoil && r.coilMode === 'B1_TRIG';
+
+      if (isB1Trig) {
+        // Špeciálny režim Finder 80.01 (napr. BE dobeh vetrania): trvalé A1 z L_OVL + spínaný signál na B1
+        const a1X = xMid - 10;
+        s.push(`<circle cx="${a1X}" cy="${yL230}" r="2.3" fill="#0f172a"/>`);
+        s.push(`<line x1="${a1X}" y1="${yL230}" x2="${a1X}" y2="${coilTopY}" stroke="#475569" stroke-width="1.05" stroke-dasharray="3,2"/>`);
+        s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid + 6}" y2="${coilTopY}" stroke="${wireCol}" stroke-width="1.4"/>`);
+        s.push(`<text x="${a1X - 2}" y="${coilTopY - 2.5}" font-size="5.9" font-weight="800" fill="#475569" text-anchor="end">A1</text>`);
+        s.push(`<text x="${xMid + 9}" y="${coilTopY - 2.5}" font-size="5.9" font-weight="900" fill="#b45309">B1</text>`);
+      } else {
+        s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${coilTopY}" stroke="${wireCol}" stroke-width="1.45"/>`);
+        s.push(`<text x="${xMid + 4}" y="${coilTopY - 2.5}" font-size="6.1" font-weight="700" fill="#475569">A1</text>`);
+      }
+
+      // Symbol cievky podľa STN EN 60617 (pre KT s bočným poľom časového člena "X")
+      if (isKtCoil) {
+        s.push(`<rect x="${xMid - 20}" y="${coilTopY}" width="36" height="26" fill="#fefce8" stroke="#0f172a" stroke-width="1.45"/>`);
+        s.push(`<line x1="${xMid - 10}" y1="${coilTopY}" x2="${xMid - 10}" y2="${coilBotY}" stroke="#0f172a" stroke-width="1.1"/>`);
+        s.push(`<line x1="${xMid - 20}" y1="${coilTopY + 5}" x2="${xMid - 10}" y2="${coilBotY - 5}" stroke="#0f172a" stroke-width="0.95"/>`);
+        s.push(`<line x1="${xMid - 10}" y1="${coilTopY + 5}" x2="${xMid - 20}" y2="${coilBotY - 5}" stroke="#0f172a" stroke-width="0.95"/>`);
+        const fTxt = [devMeta?.funcCode, devMeta?.timeSetting].filter(Boolean).join('•');
+        s.push(`<text x="${xMid + 3}" y="${coilTopY + 11.5}" font-size="7.4" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+        s.push(`<text x="${xMid + 3}" y="${coilTopY + 21.5}" font-size="6.1" font-weight="800" fill="#b45309" text-anchor="middle">${escSvg(trunc(fTxt || 'KT', 9))}</text>`);
+      } else {
+        const fillC = r.targetKind === 'CONTACTOR' ? '#ecfdf5' : '#fff7ed';
+        s.push(`<rect x="${xMid - 16}" y="${coilTopY}" width="32" height="26" fill="${fillC}" stroke="#0f172a" stroke-width="1.45"/>`);
+        s.push(`<text x="${xMid}" y="${coilTopY + 16}" font-size="8.2" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+      }
+
+      const voltBadge = devMeta?.coilVoltage || (targetIs24V ? '24V=' : '230V~');
+      s.push(`<text x="${xMid - 22}" y="${coilTopY + 15}" font-size="6.4" font-weight="800" fill="#475569" text-anchor="end">${escSvg(voltBadge)}</text>`);
+
+      // Spodný vývod A2 do N (230V) alebo 0V DC (24V)
+      s.push(`<text x="${xMid + 4}" y="${coilBotY + 8}" font-size="6.1" font-weight="700" fill="#475569">A2</text>`);
+      s.push(`<line x1="${xMid}" y1="${coilBotY}" x2="${xMid}" y2="${retBusY}" stroke="${retCol}" stroke-width="1.35"/>`);
+      s.push(`<circle cx="${xMid}" cy="${retBusY}" r="2.6" fill="${retCol}"/>`);
+
+      // 4. SPODNÁ ZÓNA KRÍŽOVÝCH ODKAZOV (EPLAN zrkadlo kontaktov / silového stýkača!)
+      if (r.targetKind === 'CONTACTOR') {
+        const pKm = pRefs.contactors.find(c => c.normTag === tNorm);
+        if (pKm) {
+          s.push(`<rect x="${xMid - 44}" y="444" width="88" height="28" rx="3" fill="#ecfdf5" stroke="#059669" stroke-width="1.15"/>`);
+          s.push(`<text x="${xMid}" y="455" font-size="6.8" font-weight="900" fill="#065f46" text-anchor="middle">SILOVÉ KONT.: ${escSvg(pKm.ref)}</text>`);
+          s.push(`<text x="${xMid}" y="465.5" font-size="6.2" font-weight="800" fill="#047857" text-anchor="middle">${escSvg(pKm.parentBreakerTag ? 'Pod ističom ' + pKm.parentBreakerTag : 'Silová schéma')}</text>`);
+        } else {
+          s.push(`<rect x="${xMid - 44}" y="446" width="88" height="22" rx="3" fill="#fef2f2" stroke="#ef4444" stroke-width="1"/>`);
+          s.push(`<text x="${xMid}" y="460" font-size="6.3" font-weight="800" fill="#b91c1c" text-anchor="middle">⚠ Priraď ${escSvg(tTag)} v sil. časti</text>`);
+        }
+      } else {
+        const usedAt = cRefs.contactLocations[tNorm] || [];
+        if (usedAt.length > 0) {
+          s.push(`<rect x="${xMid - 44}" y="445" width="88" height="26" rx="2.5" fill="#f8fafc" stroke="#64748b" stroke-width="0.95"/>`);
+          s.push(`<text x="${xMid}" y="454.5" font-size="6.2" font-weight="900" fill="#334155" text-anchor="middle">KONTAKTY ${escSvg(tTag)}:</text>`);
+          s.push(`<text x="${xMid}" y="465" font-size="6.4" font-weight="800" fill="#1d4ed8" text-anchor="middle">${escSvg(trunc(usedAt.join(' • '), 24))}</text>`);
+        }
+      }
+    }
+
+    // Klikací obdĺžnik stĺpca pre okamžitý výber prúdovej cesty vo výkrese
+    s.push(`<rect x="${xLeft.toFixed(1)}" y="30" width="${colW.toFixed(1)}" height="452" fill="transparent" style="cursor:pointer;" onclick="hcSelectCtrlRung('${escAttr(r.id)}')"/>`);
+  });
+
+  if (rungs.length === 0) {
+    s.push(`<text x="630" y="245" font-size="13" font-weight="800" fill="#64748b" text-anchor="middle">Ovládací list je zatiaľ prázdny — vľavo klikni na „⚡ Predvyplniť vzor EPS Aritech → KT → KM“ alebo „+ Pridať cestu“.</text>`);
+  }
+
+  return baseSvg.replace('</svg>', `${s.join('')}</svg>`);
+}
+
+/* ============================================================================
+   ČASŤ D: NAPOJENIE NA LIŠTU LISTOV, BOČNÉ PANELY, KATALÓG A HLAVNÉ KRESLENIE
+============================================================================ */
+const _prevBuildSvgM18 = buildSchematicSvg;
+buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+  hcSyncControlSheetsPhysicalItems(project);
+
+  // 1. Ak ide o Ovládací list, vykresli plnohodnotnú Ovládaciu schému
+  if (hcIsControlSheet(sheet)) {
+    return hcBuildControlSheetSvgWrapper(sheet, sheetIdx, totalPages);
+  }
+
+  // 2. Ak ide o Silový list, vykresli štandardnú silovú schému + pripoj G1 / Ovládanie / krížové odkazy na cievky KM!
+  let svg = _prevBuildSvgM18(sheet, sheetIdx, totalPages);
+  const ctrlRefs = hcCollectControlCrossRefs(project);
+  const is1F = project.supply?.phaseSystem === '1F_230';
+  const is3P = project.mode === '3P';
+  const colAreaX = 110, colW = 104;
+  const cols = { COL_L1: '#0f172a', COL_L2: '#92400e', COL_L3: '#475569', COL_N: '#1d4ed8', COL_PE: '#16a34a' };
+  const busY = { L1: 62, L2: 76, L3: 90, N: is1F ? 76 : 104, PE: is1F ? 90 : 118 };
+
+  const overlays = [];
+  (sheet.items || []).forEach((it, idx) => {
+    const xMid = colAreaX + idx * colW + colW / 2;
+    const ov = hcBuildUnderBreakerSvgOverlay(it, xMid, busY, cols, is3P, ctrlRefs);
+    if (ov) overlays.push(ov);
+  });
+
+  if (overlays.length > 0) {
+    svg = svg.replace('</svg>', `${overlays.join('')}</svg>`);
+  }
+  return svg;
+};
+
+function hcBuildControlSheetSvgWrapper(sheet, sheetIdx, totalPages) {
+  return buildControlSheetSvg(sheet, sheetIdx, totalPages, _prevBuildSvgM18);
+}
+
+/* Horná lišta listov: odlíšenie Ovládacích listov + tlačidlo "+ ⚙️ Ovládací list (EPS / MaR)" */
+const _prevRenderTabsM18 = renderSheetTabs;
+renderSheetTabs = function() {
+  hcSyncControlSheetsPhysicalItems(project);
+  _prevRenderTabsM18();
+
+  const container = document.getElementById('sheetTabsContainer');
+  if (!container) return;
+
+  // Odlíš tlačidlá ovládacích listov ikonou ⚙️ a jantárovým rámikom
+  const tabBtns = container.querySelectorAll('.sheet-tab');
+  tabBtns.forEach(btn => {
+    const oc = btn.getAttribute('onclick') || '';
+    (project.sheets || []).forEach((sh, idx) => {
+      if (hcIsControlSheet(sh) && oc.includes(`'${sh.id}'`)) {
+        btn.classList.add('hc-sheet-tab-ctrl');
+        const total = 8 + project.sheets.length;
+        const p = idx + 2;
+        btn.innerHTML = `${String(p).padStart(2,'0')}/${String(total).padStart(2,'0')} • ⚙️ ${esc(sh.title)}`;
+      }
+    });
+  });
+
+  // Pridaj do hornej/listovej lišty rýchle tlačidlo na vytvorenie Ovládacieho listu
+  const addSheetBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('Ďalší list') || (b.textContent || '').includes('Pridať list'));
+  if (addSheetBtn && !document.getElementById('btnAddCtrlSheetTop')) {
+    const cBtn = document.createElement('button');
+    cBtn.id = 'btnAddCtrlSheetTop';
+    cBtn.className = addSheetBtn.className + ' hc-sheet-btn-ctrl';
+    cBtn.innerHTML = '+ ⚙️ Ovládací list (EPS / MaR)';
+    cBtn.title = 'Pridať samostatný list Ovládacej schémy (230V AC / 24V DC, časové relé KT, relé KA, stýkače KM)';
+    cBtn.onclick = () => hcCreateControlSheet(false);
+    addSheetBtn.insertAdjacentElement('afterend', cBtn);
+  } else if (!document.getElementById('btnAddCtrlSheetInTabs')) {
+    const cBtn2 = document.createElement('button');
+    cBtn2.id = 'btnAddCtrlSheetInTabs';
+    cBtn2.className = 'sheet-tab hc-sheet-btn-ctrl';
+    cBtn2.innerHTML = '+ ⚙️ Nový ovládací list';
+    cBtn2.onclick = () => hcCreateControlSheet(false);
+    container.appendChild(cBtn2);
+  }
+};
+
+/* Vkladanie z ľavého katalógu: ak sme na Ovládacom liste a klikne na G1 / KT / KA, vlož rovno do ovládacích prvkov */
+const _prevInsertM18 = insertNoarkItem;
+insertNoarkItem = function(catId) {
+  const sh = getActiveSheet();
+  if (hcIsControlSheet(sh)) {
+    if (catId === 'PSU-230-24DC') return hcAddCtrlDeviceQuick('PSU_24V');
+    if (catId === 'TIME-RELAY-KT') return hcAddCtrlDeviceQuick('TIME_RELAY');
+    if (catId === 'AUX-RELAY-KA') return hcAddCtrlDeviceQuick('AUX_RELAY');
+    alert('Tento silový prvok patrí na Silový list. Prepni hore na Silový list (napr. List 1), alebo vľavo pridaj ovládacie relé KA / KT / cestu.');
+    return;
+  }
+  _prevInsertM18(catId);
+};
+
+/* Ľavý panel pri otvorenom Ovládacom liste: Zoznam relé (KA, KT, G1) + Zoznam ciest (1..10) */
+const _prevSidebarM18 = renderSidebarList;
+renderSidebarList = function() {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) {
+    return _prevSidebarM18();
+  }
+
+  const cntEl = document.getElementById('sheetColCount');
+  if (cntEl) cntEl.textContent = `(${(sh.ctrlRungs || []).length} ciest)`;
+
+  const box = document.getElementById('elementsListBox');
+  if (!box) return;
+
+  const devsHtml = (sh.ctrlDevices || []).map(d => `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;padding:4px 6px;background:#0f172a;border:1px solid #334155;border-radius:5px;margin-bottom:4px;font-size:10.5px;">
+      <div>
+        <strong style="color:#fde047;">${esc(d.tag)}</strong>
+        <span style="color:#cbd5e1;">${esc(d.model || '')}</span>
+        ${d.timeSetting ? `<span style="color:#38bdf8;font-weight:700;">(${esc(d.timeSetting)})</span>` : `<span style="color:#94a3b8;">(${esc(d.coilVoltage || '')})</span>`}
+      </div>
+      <button type="button" class="btn btn-danger" style="padding:1px 5px;font-size:9.5px;" onclick="hcDeleteCtrlDevice('${escAttr(d.id)}')">✕</button>
+    </div>
+  `).join('') || `<div style="font-size:10.5px;color:#64748b;">Žiadne relé na tomto liste.</div>`;
+
+  const rungsHtml = (sh.ctrlRungs || []).map((r, idx) => {
+    const chain = (r.contacts || []).map(c => c.tag).join('→');
+    const src = r.sourceType === 'EPS_24V' ? 'EPS 24V' : (r.sourceType === 'PREV_NODE' ? '↳ Uzol' : (r.sourceTag || 'FA'));
+    return `
+      <div class="hc-rung-item ${r.id === hcSelectedRungId ? 'active' : ''}" onclick="hcSelectCtrlRung('${escAttr(r.id)}')">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="color:#38bdf8;">Cesta ${idx + 1}: ${esc(src)} → ${chain ? esc(chain) + ' → ' : ''}<span style="color:#fde047;">${esc(r.targetTag || '-X')}</span></strong>
+          <div style="display:flex;gap:3px;" onclick="event.stopPropagation()">
+            <button type="button" class="btn" style="padding:1px 5px;font-size:9.5px;" onclick="hcMoveCtrlRung('${escAttr(r.id)}', -1)">▲</button>
+            <button type="button" class="btn" style="padding:1px 5px;font-size:9.5px;" onclick="hcMoveCtrlRung('${escAttr(r.id)}', 1)">▼</button>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#94a3b8;margin-top:2px;">${esc(r.description || '')}</div>
+      </div>
+    `;
+  }).join('');
+
+  box.innerHTML = `
+    <div style="margin-bottom:10px;">
+      <button type="button" class="btn btn-primary" style="width:100%;margin-bottom:6px;font-weight:800;background:#b45309;border-color:#f59e0b;" onclick="hcBuildEpsVentilationPresetOnSheet(null, true)">
+        ⚡ Predvyplniť vzor: EPS Aritech → KA1 → KT → KM
+      </button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:6px;">
+        <button type="button" class="btn" style="font-size:10.5px;" onclick="hcAddCtrlDeviceQuick('AUX_RELAY')">+ 🔶 Relé KA (24V/230V)</button>
+        <button type="button" class="btn" style="font-size:10.5px;" onclick="hcAddCtrlDeviceQuick('TIME_RELAY')">+ ⏱️ Čas. relé KT</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+        <button type="button" class="btn" style="font-size:10.5px;" onclick="hcAddCtrlDeviceQuick('PSU_24V')">+ 🔌 Zdroj G1 (24V)</button>
+        <button type="button" class="btn btn-success" style="font-size:10.5px;font-weight:800;" onclick="hcAddCtrlRung()">+ 🔀 Pridať cestu</button>
+      </div>
+    </div>
+
+    <div style="font-size:10.5px;font-weight:800;color:#fde047;margin-bottom:4px;">🎛️ OVLÁDACIE PRVKY V KUSOVNÍKU A ŠTÍTKOCH:</div>
+    <div style="margin-bottom:10px;">${devsHtml}</div>
+
+    <div style="font-size:10.5px;font-weight:800;color:#38bdf8;margin-bottom:4px;">🔀 PRÚDOVÉ CESTY (KLIKNI PRE ÚPRAVU VPRAVO):</div>
+    ${rungsHtml}
+
+    <button type="button" class="btn btn-danger" style="width:100%;margin-top:8px;font-size:10.5px;" onclick="hcDeleteActiveControlSheet()">🗑️ Zmazať tento ovládací list</button>
+  `;
+};
+
+/* Pravý panel (Prvok / Cesta):
+   1) Na Silovom liste pridá výber G1 / Ovládanie / KT / KA priamo pod vybraný istič (napr. FA5 a FA6)
+   2) Na Ovládacom liste otvorí kompletný editor vybranej cesty (Odkiaľ -> Kade -> Kam) + parametre relé */
+const _prevInspectorM18 = renderInspector;
+renderInspector = function() {
+  const sh = getActiveSheet();
+  const editBox = document.getElementById('rightTabEdit');
+
+  // --- REŽIM 1: SME NA OVLÁDACOM LISTE (Editor cesty Odkiaľ -> Kade -> Kam) ---
+  if (hcIsControlSheet(sh) && editBox) {
+    const pRefs = hcCollectPowerReferences(project);
+    if (!hcSelectedRungId && sh.ctrlRungs?.length) hcSelectedRungId = sh.ctrlRungs[0].id;
+    const rIdx = (sh.ctrlRungs || []).findIndex(x => x.id === hcSelectedRungId);
+    const r = rIdx >= 0 ? sh.ctrlRungs[rIdx] : null;
+
+    // Všetky dostupné značky pre kontakty a cievky (relé z ovládacích listov + KM zo silových listov)
+    const allCtrlDevs = (project.sheets || []).filter(hcIsControlSheet).flatMap(s => s.ctrlDevices || []);
+    const allContactOptions = [
+      ...allCtrlDevs.filter(d => d.devType !== 'PSU_24V').map(d => `<option value="${escAttr(d.tag)}">${esc(d.tag)} (${d.devType === 'TIME_RELAY' ? 'Časové relé ' + (d.timeSetting || '') : 'Pomocné relé ' + (d.coilVoltage || '')})</option>`),
+      ...pRefs.contactors.map(c => `<option value="${escAttr(c.rawTag)}">${esc(c.rawTag)} (Pomocný kontakt stýkača ${c.ref})</option>`),
+      `<option value="-S1">-S1 (Externý kontakt / Tlačidlo / Klapka)</option>`,
+      `<option value="EPS">EPS (Bezpotenciálový kontakt EPS Aritech)</option>`
+    ];
+
+    const faOpts = pRefs.breakers.map(b =>
+      `<option value="${escAttr(b.tag)}" ${hcNormTag(r?.sourceTag) === b.normTag ? 'selected' : ''}>⚡ ${esc(b.tag)} (${b.current}A • ${esc(b.name || 'Silová časť')} ${b.ref})</option>`
+    ).join('') || `<option value="FA6">⚡ FA6 (230V AC ovládanie)</option>`;
+
+    const g1List = [
+      ...pRefs.powerSources24.map(g => g.tag),
+      ...allCtrlDevs.filter(d => d.devType === 'PSU_24V').map(d => d.tag)
+    ];
+    const g1Opts = (g1List.length ? Array.from(new Set(g1List)) : ['G1']).map(gt =>
+      `<option value="${escAttr(gt)}" ${hcNormTag(r?.sourceTag) === hcNormTag(gt) ? 'selected' : ''}>🔌 ${esc(gt)} (+24V DC zdroj)</option>`
+    ).join('');
+
+    let targetTagOptions = '';
+    if (r) {
+      if (r.targetKind === 'CONTACTOR') {
+        const kms = pRefs.contactors.length ? pRefs.contactors : [{ rawTag: 'KM1', ref: '' }, { rawTag: 'KM2', ref: '' }, { rawTag: 'KM3', ref: '' }, { rawTag: 'KM4', ref: '' }, { rawTag: 'KM5', ref: '' }, { rawTag: 'KM6', ref: '' }];
+        targetTagOptions = kms.map(c => `<option value="${escAttr(c.rawTag)}" ${hcNormTag(r.targetTag) === hcNormTag(c.rawTag) ? 'selected' : ''}>⚡ ${esc(c.rawTag)} ${c.ref ? `(Silový stýkač na ${c.ref})` : ''}</option>`).join('');
+      } else if (r.targetKind === 'TIME_RELAY') {
+        const kts = allCtrlDevs.filter(d => d.devType === 'TIME_RELAY');
+        targetTagOptions = kts.map(d => `<option value="${escAttr(d.tag)}" ${hcNormTag(r.targetTag) === hcNormTag(d.tag) ? 'selected' : ''}>⏱️ ${esc(d.tag)} (${esc(d.timeSetting || 'nast.')})</option>`).join('');
+      } else if (r.targetKind === 'AUX_RELAY') {
+        const kas = allCtrlDevs.filter(d => d.devType === 'AUX_RELAY');
+        targetTagOptions = kas.map(d => `<option value="${escAttr(d.tag)}" ${hcNormTag(r.targetTag) === hcNormTag(d.tag) ? 'selected' : ''}>🔶 ${esc(d.tag)} (${esc(d.coilVoltage || '24V DC')})</option>`).join('');
+      } else if (r.targetKind === 'PSU_24V') {
+        targetTagOptions = g1Opts;
+      }
+    }
+
+    const selectedTargetDev = r ? allCtrlDevs.find(d => hcNormTag(d.tag) === hcNormTag(r.targetTag)) : null;
+
+    editBox.innerHTML = `
+      <div style="margin-bottom:8px;">
+        <label style="font-size:10.5px;color:#94a3b8;">Názov ovládacieho listu:</label>
+        <input type="text" value="${escAttr(sh.title)}" oninput="getActiveSheet().title=this.value;saveLocal();renderSheetTabs();" style="width:100%;padding:5px 7px;background:#0f172a;color:#fff;border:1px solid #334155;border-radius:5px;font-size:11.5px;font-weight:700;" />
+      </div>
+
+      ${!r ? `
+        <div class="hc-ctrl-box">
+          <div style="font-size:11.5px;color:#fde68a;margin-bottom:6px;">Žiadna vybraná cesta. Pridaj novú prúdovú cestu:</div>
+          <button type="button" class="btn btn-success" style="width:100%;" onclick="hcAddCtrlRung()">+ 🔀 Pridať prúdovú cestu</button>
+        </div>
+      ` : `
+        <div class="hc-ctrl-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-size:12px;font-weight:900;color:#fde047;">🔀 CESTA / STĹPEC ${rIdx + 1}</span>
+            <div style="display:flex;gap:4px;">
+              <button type="button" class="btn" style="padding:2px 7px;font-size:10px;" onclick="hcDuplicateCtrlRung('${escAttr(r.id)}')">Duplikovať</button>
+              <button type="button" class="btn btn-danger" style="padding:2px 7px;font-size:10px;" onclick="hcDeleteCtrlRung('${escAttr(r.id)}')">Zmazať</button>
+            </div>
+          </div>
+
+          <!-- 1. ODKIAĽ -->
+          <div class="hc-ctrl-subcard">
+            <div style="font-size:10.5px;font-weight:900;color:#38bdf8;margin-bottom:4px;">1. ODKIAĽ VSTUPUJE SIGNÁL / NAPÄTIE:</div>
+            <select onchange="hcUpdateRungField('${escAttr(r.id)}','sourceType',this.value)" style="width:100%;padding:5px 6px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:11px;margin-bottom:5px;">
+              <option value="FA_230V" ${r.sourceType === 'FA_230V' ? 'selected' : ''}>⚡ Z ističa v silovej schéme (230V AC — napr. FA6)</option>
+              <option value="EPS_24V" ${r.sourceType === 'EPS_24V' ? 'selected' : ''}>🔥 Signál z ústredne EPS Aritech (+24V DC / -X_EPS)</option>
+              <option value="G1_24V" ${r.sourceType === 'G1_24V' ? 'selected' : ''}>🔌 Zo zdroja 24V DC v rozvádzači (G1)</option>
+              <option value="PREV_NODE" ${r.sourceType === 'PREV_NODE' ? 'selected' : ''}>↳ Odbočka za kontaktom z predch. stĺpca ${rIdx}</option>
+            </select>
+
+            ${r.sourceType === 'FA_230V' ? `
+              <label style="font-size:10px;color:#cbd5e1;">Ktorý istič napája túto cestu:</label>
+              <select onchange="hcUpdateRungField('${escAttr(r.id)}','sourceTag',this.value)" style="width:100%;padding:5px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:700;">
+                ${faOpts}
+              </select>
+            ` : ''}
+            ${r.sourceType === 'G1_24V' ? `
+              <label style="font-size:10px;color:#cbd5e1;">Ktorý 24V zdroj napája cestu:</label>
+              <select onchange="hcUpdateRungField('${escAttr(r.id)}','sourceTag',this.value)" style="width:100%;padding:5px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:700;">
+                ${g1Opts}
+              </select>
+            ` : ''}
+          </div>
+
+          <!-- 2. KADE (KONTAKTY V CESTE) -->
+          <div class="hc-ctrl-subcard">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+              <span style="font-size:10.5px;font-weight:900;color:#86efac;">2. KADE IDE CESTA (SPÍNACIE KONTAKTY):</span>
+              <button type="button" class="btn btn-primary" style="padding:2px 7px;font-size:10px;" onclick="hcAddRungContact('${escAttr(r.id)}')">+ Kontakt</button>
+            </div>
+            ${(r.contacts || []).length === 0
+              ? `<div style="font-size:10px;color:#94a3b8;">Priame napojenie bez kontaktu (napr. priamy vstup z EPS na cievku KA1, alebo odbočka z predch. stĺpca).</div>`
+              : (r.contacts || []).map((c, cIdx) => `
+                <div style="background:#0f172a;border:1px solid #475569;border-radius:5px;padding:5px;margin-bottom:5px;">
+                  <div style="display:flex;gap:4px;margin-bottom:4px;">
+                    <select onchange="hcUpdateRungContact('${escAttr(r.id)}',${cIdx},'tag',this.value)" style="flex:1;padding:4px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:700;">
+                      ${allContactOptions.map(optHtml => optHtml.replace(`value="${escAttr(c.tag)}"`, `value="${escAttr(c.tag)}" selected`)).join('')}
+                      <option value="${escAttr(c.tag)}" ${!allContactOptions.some(o => o.includes(`value="${escAttr(c.tag)}"`)) ? 'selected' : ''}>${esc(c.tag)}</option>
+                    </select>
+                    <input type="text" value="${escAttr(c.tag)}" onchange="hcUpdateRungContact('${escAttr(r.id)}',${cIdx},'tag',this.value)" placeholder="Značka" style="width:58px;padding:4px;background:#1e293b;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:800;" />
+                    <button type="button" class="btn btn-danger" style="padding:2px 6px;font-size:10px;" onclick="hcRemoveRungContact('${escAttr(r.id)}',${cIdx})">✕</button>
+                  </div>
+                  <div style="display:grid;grid-template-columns:1.6fr 1fr;gap:4px;">
+                    <select onchange="hcUpdateRungContact('${escAttr(r.id)}',${cIdx},'type',this.value)" style="padding:4px;background:#1e293b;color:#cbd5e1;border:1px solid #475569;border-radius:4px;font-size:10px;">
+                      <option value="NO" ${c.type === 'NO' ? 'selected' : ''}>Spínací NO (11-14 / 13-14)</option>
+                      <option value="NO_DELAY" ${c.type === 'NO_DELAY' ? 'selected' : ''}>⏱️ Časovaný NO (15-18)</option>
+                      <option value="NC" ${c.type === 'NC' ? 'selected' : ''}>Rozpínací NC (11-12 / 21-22)</option>
+                      <option value="NC_DELAY" ${c.type === 'NC_DELAY' ? 'selected' : ''}>⏱️ Časovaný NC (15-16)</option>
+                    </select>
+                    <input type="text" value="${escAttr(c.pins || '11-14')}" oninput="hcUpdateRungContact('${escAttr(r.id)}',${cIdx},'pins',this.value)" placeholder="Svorky 15-18" style="padding:4px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;" />
+                  </div>
+                </div>
+              `).join('')
+            }
+          </div>
+
+          <!-- 3. KAM (CIEĽOVÁ CIEVKA / STÝKAČ / VÝSTUP) -->
+          <div class="hc-ctrl-subcard">
+            <div style="font-size:10.5px;font-weight:900;color:#fde047;margin-bottom:4px;">3. KAM IDE SIGNÁL — ČO CESTA ZOPÍNA:</div>
+            <select onchange="hcUpdateRungField('${escAttr(r.id)}','targetKind',this.value)" style="width:100%;padding:5px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:11px;margin-bottom:5px;">
+              <option value="CONTACTOR" ${r.targetKind === 'CONTACTOR' ? 'selected' : ''}>⚡ Cievka silového stýkača (-KM1 .. -KMn)</option>
+              <option value="TIME_RELAY" ${r.targetKind === 'TIME_RELAY' ? 'selected' : ''}>⏱️ Cievka / štart časového relé (-KT1 .. -KTn)</option>
+              <option value="AUX_RELAY" ${r.targetKind === 'AUX_RELAY' ? 'selected' : ''}>🔶 Cievka pomocného relé (-KA1 .. -KAn)</option>
+              <option value="PSU_24V" ${r.targetKind === 'PSU_24V' ? 'selected' : ''}>🔌 Vstup napájacieho zdroja 24V DC (-G1)</option>
+              <option value="TERMINAL" ${r.targetKind === 'TERMINAL' ? 'selected' : ''}>🔩 Výstupné svorky -X (klapka / hlásenie EPS)</option>
+            </select>
+
+            <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:5px;align-items:center;">
+              ${targetTagOptions ? `
+                <select onchange="hcUpdateRungField('${escAttr(r.id)}','targetTag',this.value)" style="padding:5px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:800;">
+                  ${targetTagOptions}
+                </select>
+              ` : `<span></span>`}
+              <input type="text" value="${escAttr(r.targetTag || '')}" oninput="hcUpdateRungField('${escAttr(r.id)}','targetTag',this.value)" placeholder="Označenie (napr. KM1)" style="padding:5px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:800;" />
+            </div>
+
+            ${r.targetKind === 'TIME_RELAY' ? `
+              <div style="margin-top:5px;">
+                <label style="font-size:10px;color:#cbd5e1;">Spôsob budenia časového relé (Finder 80.01):</label>
+                <select onchange="hcUpdateRungField('${escAttr(r.id)}','coilMode',this.value)" style="width:100%;padding:4px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10.5px;">
+                  <option value="A1_A2" ${r.coilMode !== 'B1_TRIG' ? 'selected' : ''}>Štandardne na A1–A2 (oneskorené zapnutie AI / impulz DI)</option>
+                  <option value="B1_TRIG" ${r.coilMode === 'B1_TRIG' ? 'selected' : ''}>Trvalé L do A1 + spínaný signál do B1 (dobeh vetrania BE)</option>
+                </select>
+              </div>
+            ` : ''}
+
+            ${selectedTargetDev ? `
+              <div style="margin-top:6px;padding-top:6px;border-top:1px dashed #475569;">
+                <div style="font-size:10px;font-weight:800;color:#bae6fd;margin-bottom:3px;">⚙️ Parametre prvku ${esc(selectedTargetDev.tag)} (do výkresu &amp; kusovníka):</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+                  <input type="text" value="${escAttr(selectedTargetDev.brand || '')}" oninput="hcUpdateCtrlDeviceField('${escAttr(selectedTargetDev.id)}','brand',this.value)" placeholder="Značka (FINDER)" style="padding:4px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;" />
+                  <input type="text" value="${escAttr(selectedTargetDev.model || '')}" oninput="hcUpdateCtrlDeviceField('${escAttr(selectedTargetDev.id)}','model',this.value)" placeholder="Model (80.01...)" style="padding:4px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10px;" />
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px;">
+                  <input type="text" value="${escAttr(selectedTargetDev.coilVoltage || '')}" oninput="hcUpdateCtrlDeviceField('${escAttr(selectedTargetDev.id)}','coilVoltage',this.value)" placeholder="Napätie (24V DC / 230V AC)" style="padding:4px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10px;" />
+                  ${selectedTargetDev.devType === 'TIME_RELAY' ? `
+                    <input type="text" value="${escAttr(selectedTargetDev.timeSetting || '')}" oninput="hcUpdateCtrlDeviceField('${escAttr(selectedTargetDev.id)}','timeSetting',this.value)" placeholder="Čas a funkcia (napr. 10s AI)" style="padding:4px;background:#0f172a;color:#86efac;border:1px solid #475569;border-radius:4px;font-size:10px;font-weight:700;" />
+                  ` : `<span></span>`}
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <!-- 4. POPIS FUNKCIE DO SPODNEJ TABUĽKY -->
+          <div class="hc-ctrl-subcard">
+            <label style="font-size:10px;font-weight:800;color:#cbd5e1;display:block;margin-bottom:3px;">4. POPIS ČO TÁTO CESTA ROBÍ (spodná tabuľka výkresu):</label>
+            <input type="text" value="${escAttr(r.description || '')}" oninput="hcUpdateRungField('${escAttr(r.id)}','description',this.value)" placeholder="Napr. Zopnutie stýkača KM1 (Ventilátor V1) po 5 s" style="width:100%;padding:5px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:11px;margin-bottom:4px;" />
+            <label style="font-size:10px;color:#94a3b8;display:block;margin-bottom:2px;">Vodič / Kábel:</label>
+            <input type="text" value="${escAttr(r.wireSpec || 'CYA 1,0 čierna')}" oninput="hcUpdateRungField('${escAttr(r.id)}','wireSpec',this.value)" style="width:100%;padding:4px 6px;background:#0f172a;color:#cbd5e1;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
+          </div>
+        </div>
+      `}
+    `;
+    return;
+  }
+
+  // --- REŽIM 2: SME NA SILOVOM LISTE -> ZOBRAZ ŠTANDARDNÝ INŠPEKTOR + BOX PRE G1 / OVLÁDANIE / KT POD ISTIČOM ---
+  _prevInspectorM18();
+
+  const found = findSelectedItem();
+  if (!found || !editBox || hcIsControlSheet(found.sheet)) return;
+  const it = found.item;
+
+  if (['MCB', 'RCBO', 'MPCB', 'FUSE_GPV'].includes(it.kind) && !it.isIncoming && !document.getElementById('hcUnderBreakerBox')) {
+    const u = it.underSpec || { mode: 'NONE' };
+    const mode = u.mode || 'NONE';
+
+    const panel = document.createElement('div');
+    panel.id = 'hcUnderBreakerBox';
+    panel.className = 'hc-ctrl-box';
+    panel.innerHTML = `
+      <div style="font-size:10.8px;font-weight:900;color:#fde047;margin-bottom:5px;">
+        🔌 PRVOK NAPÁJANÝ POD ${esc(it.tag)} (ZDROJ G1 / OVLÁDANIE / ČAS. RELÉ KT):
+      </div>
+      <select onchange="hcSetBreakerUnderMode(this.value)" style="width:100%;padding:5px 6px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:5px;font-size:11px;font-weight:700;">
+        <option value="NONE" ${mode === 'NONE' ? 'selected' : ''}>— Klasický silový vývod (alebo stýkač nižšie) —</option>
+        <option value="PSU_G1" ${mode === 'PSU_G1' ? 'selected' : ''}>🔌 Napájací zdroj 230V AC / 24V DC (napr. G1 — Mean Well)</option>
+        <option value="CTRL_FEED" ${mode === 'CTRL_FEED' ? 'selected' : ''}>⚙️ Napájanie ovládacej časti 230V AC (→ odkaz na Ovládací list)</option>
+        <option value="KT_ONLY" ${mode === 'KT_ONLY' ? 'selected' : ''}>⏱️ Časové relé priamo pod ističom (-KT)</option>
+        <option value="KT_TO_KM" ${mode === 'KT_TO_KM' ? 'selected' : ''}>⏱️⚡ Časové relé → Stýkač priamo v stĺpci (-KT → -KM)</option>
+        <option value="KA_ONLY" ${mode === 'KA_ONLY' ? 'selected' : ''}>🔶 Pomocné relé 24V / 230V pod ističom (-KA)</option>
+      </select>
+
+      ${mode === 'PSU_G1' ? `
+        <div style="display:grid;grid-template-columns:68px 1fr 56px;gap:4px;margin-top:6px;">
+          <input type="text" value="${escAttr(u.tag || 'G1')}" oninput="hcUpdateBreakerUnderField('tag',this.value)" placeholder="G1" style="padding:4px 6px;background:#0f172a;color:#38bdf8;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:900;" />
+          <input type="text" value="${escAttr(u.model || 'HDR-30-24 (24V DC)')}" oninput="hcUpdateBreakerUnderField('model',this.value)" placeholder="Typ zdroja (HDR-30-24)" style="padding:4px 6px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
+          <input type="number" value="${escAttr(u.te || 2)}" min="1" max="6" oninput="hcUpdateBreakerUnderField('te',this.value)" title="Šírka v moduloch TE (2 TE = 35mm štítok)" style="padding:4px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
+        </div>
+        <div style="font-size:9.5px;color:#94a3b8;margin-top:3px;">Zdroj sa vykreslí pod ${esc(it.tag)}, pripočíta do kusovníka, oteplenia aj 35mm štítkov a prepojí s Ovládacím listom.</div>
+      ` : ''}
+
+      ${mode === 'CTRL_FEED' ? `
+        <input type="text" value="${escAttr(u.label || '230V AC pre KT1..KT5 a cievky KM')}" oninput="hcUpdateBreakerUnderField('label',this.value)" placeholder="Popis ovládacieho vývodu..." style="width:100%;margin-top:6px;padding:4px 6px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
+        <button type="button" class="btn hc-sheet-btn-ctrl" style="width:100%;margin-top:6px;font-size:10.5px;" onclick="hcOpenOrCreateCtrlSheetFromBreaker()">⚙️ Otvoriť / vytvoriť Ovládací list pre tento prívod →</button>
+      ` : ''}
+
+      ${(mode === 'KT_ONLY' || mode === 'KT_TO_KM' || mode === 'KA_ONLY') ? `
+        <div style="display:grid;grid-template-columns:68px 1fr 82px;gap:4px;margin-top:6px;">
+          <input type="text" value="${escAttr(u.tag || 'KT1')}" oninput="hcUpdateBreakerUnderField('tag',this.value)" placeholder="KT1" style="padding:4px 6px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:11px;font-weight:900;" />
+          <input type="text" value="${escAttr(u.model || '80.01.0.240.0000')}" oninput="hcUpdateBreakerUnderField('model',this.value)" placeholder="Model relé" style="padding:4px 6px;background:#0f172a;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
+          <input type="text" value="${escAttr(mode === 'KA_ONLY' ? (u.coilVoltage || '24V DC') : (u.timeSetting || '10 s'))}" oninput="hcUpdateBreakerUnderField('${mode === 'KA_ONLY' ? 'coilVoltage' : 'timeSetting'}',this.value)" placeholder="Čas / U" style="padding:4px 6px;background:#0f172a;color:#86efac;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:700;" />
+        </div>
+        ${mode === 'KT_TO_KM' ? `
+          <div style="margin-top:4px;display:flex;align-items:center;gap:6px;">
+            <span style="font-size:10px;color:#cbd5e1;">Spínaný stýkač pod relé:</span>
+            <input type="text" value="${escAttr(u.kmTag || 'KM1')}" oninput="hcUpdateBreakerUnderField('kmTag',this.value)" style="width:90px;padding:3px 6px;background:#0f172a;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:800;" />
+          </div>
+        ` : ''}
+      ` : ''}
+    `;
+
+    editBox.insertBefore(panel, editBox.firstChild);
+  }
+};
+
+function hcOpenOrCreateCtrlSheetFromBreaker() {
+  const existing = (project.sheets || []).find(hcIsControlSheet);
+  if (existing) {
+    selectTab(existing.id);
+  } else {
+    hcCreateControlSheet(true);
+  }
+}
+
+// Okamžité zosúladenie a prekreslenie otvorenej aplikácie
+if (typeof project !== 'undefined' && project?.sheets) {
+  hcSyncControlSheetsPhysicalItems(project);
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    if (typeof renderNoarkCatalog === 'function') renderNoarkCatalog();
+    renderAll();
+  }
+}
+</script>
 </body>
 </html>
 
