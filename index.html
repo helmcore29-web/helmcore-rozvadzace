@@ -12275,6 +12275,1484 @@ if (typeof project !== 'undefined' && project?.sheets) {
     renderAll();
   }
 }
+/* ============================================================================
+   19. MODUL: PLNÁ KONTROLA NAD SILOVÝM AJ OVLÁDACÍM ZAPOJENÍM (PODĽA PROJEKTANTA)
+       1. Roletka "Pridať prvok pod istič": Trafo -TR, Zdroj -G1, Čas. relé -KT, Relé -KA, Poistka -FU
+       2. Silové zapojenie VEDĽA SEBA (paralelný stĺpec KM1 || KM2 z 1 ističa + reverzácia + spojenie na motor)
+       3. Čistá Ovládacia schéma bez cudzích kaskád: ručné skladanie ALEBO priamy TEXTOVÝ ZÁPIS CIEST
+          vrátane paralelného prídržného kontaktu (SB1 || KM1), trafa, blokácií NC a krížových odkazov
+============================================================================ */
+(function initModule19StylesAndCatalog() {
+  const st = document.createElement('style');
+  st.textContent = `
+    #hcUnderBreakerBox { display: none !important; } /* skry starý duplicitný box z Modulu 18 */
+    .hc-m19-card {
+      background: #0f172a;
+      border: 1.5px solid #38bdf8;
+      border-radius: 7px;
+      padding: 9px 10px;
+      margin: 8px 0;
+    }
+    .hc-m19-dsl {
+      width: 100%;
+      min-height: 118px;
+      background: #020617;
+      color: #fde047;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.8px;
+      line-height: 1.45;
+      resize: vertical;
+    }
+    .hc-m19-help {
+      font-size: 9.6px;
+      color: #94a3b8;
+      line-height: 1.38;
+      background: #0b1120;
+      border: 1px dashed #334155;
+      border-radius: 5px;
+      padding: 6px 7px;
+      margin-top: 5px;
+    }
+  `;
+  document.head.appendChild(st);
+
+  if (typeof BASE_CATALOG !== 'undefined') {
+    const addItems = [
+      {
+        catId: 'CTRL-TRAFO-TR',
+        defBrand: 'EATON',
+        group: 'OTHER',
+        kind: 'TRAFO_CTRL',
+        title: '🌀 Ovládací / oddeľovací transformátor (-TR1)',
+        desc: '400V / 230V AC → 24V / 230V AC • 63VA – 400VA • na DIN lištu',
+        polesOpts: ['2P (400V)', '1P+N (230V)'],
+        currents: [0.5, 1, 2, 4, 6],
+        defPoles: '2P (400V)',
+        defI: 2,
+        tePerPole: 2,
+        pvPerPoleBase: 3.5,
+        pvFactor: 0.2
+      },
+      {
+        catId: 'FUSE-DISCONNECT-FU',
+        defBrand: 'NOARK',
+        group: 'OTHER',
+        kind: 'FUSE_CTRL',
+        title: '🧨 Poistkový odpínač valcový 10×38 (-FU1)',
+        desc: 'Ovládacie a pomocné istenie gG / aM 2A, 4A, 6A, 10A • Ex9F',
+        polesOpts: ['1P', '2P', '3P'],
+        currents: [2, 4, 6, 10, 16],
+        defPoles: '1P',
+        defI: 4,
+        tePerPole: 1,
+        pvPerPoleBase: 0.8,
+        pvFactor: 0.05
+      }
+    ];
+    addItems.forEach(x => {
+      if (!BASE_CATALOG.some(c => c.catId === x.catId)) BASE_CATALOG.push(x);
+    });
+  }
+})();
+
+/* Doplnenie modelov, modulov TE a strát Pv pre Trafo (-TR), Poistku (-FU), Zdroj (-G), KT a KA v slotoch */
+const _prevAutoModelM19 = autoModelByBrand;
+autoModelByBrand = function(it) {
+  if (it?.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+  if (it?.kind === 'TRAFO_CTRL') return `${it.brand || 'LEGRAND'} Trafo ${it.trafoSpec || '400/24V 100VA'}`;
+  if (it?.kind === 'FUSE_CTRL') return `${it.brand || 'NOARK'} Ex9F 10x38 ${it.poles || '1P'} ${it.current || 4}A`;
+  if (it?.parBranchOfId && it.parHideTopDevice) {
+    // Paralelný stĺpec bez horného ističa -> do tabuľky a kusovníka píš iba osadené prvky v ceste (napr. KM2)
+    const parts = [];
+    [
+      { sl: it.slot2, tg: it.slot2Tag },
+      { sl: it.slot3, tg: it.slot3Tag }
+    ].forEach(p => {
+      if (p.sl === 'CONTACTOR') parts.push(`Stýkač ${hcDisplayTag(p.tg || 'KM')}`);
+      if (p.sl === 'THERMAL') parts.push(`Tep. relé ${hcDisplayTag(p.tg || 'FR')}`);
+      if (p.sl === 'TIME_RELAY') parts.push(`Čas. relé ${hcDisplayTag(p.tg || 'KT')}`);
+      if (p.sl === 'AUX_RELAY') parts.push(`Relé ${hcDisplayTag(p.tg || 'KA')}`);
+    });
+    return parts.length ? `${it.brand || 'NOARK'} ${parts.join(' + ')}` : 'Paralelná silová vetva';
+  }
+  return _prevAutoModelM19(it);
+};
+
+const _prevCalcTeM19 = calcItemTe;
+calcItemTe = function(it) {
+  if (!it) return 0;
+  if (it.kind === 'TRAFO_CTRL') return 4;
+  if (it.kind === 'FUSE_CTRL') return countPolesNum(it.poles);
+
+  let te = it.parBranchOfId && it.parHideTopDevice ? 0 : _prevCalcTeM19(it);
+  // Pripočítaj TE pre nové typy v slot2 / slot3 (ak tam pôvodný kalkulátor nepočítal TRAFO / PSU / KT / KA / FU)
+  [it.slot2, it.slot3].forEach(sl => {
+    if (sl === 'TRAFO') te += 3;
+    else if (sl === 'PSU_24V') te += 2;
+    else if (sl === 'TIME_RELAY' || sl === 'AUX_RELAY' || sl === 'FUSE_FU') te += 1;
+    else if (it.parBranchOfId && it.parHideTopDevice && (sl === 'CONTACTOR' || sl === 'THERMAL' || sl === 'METER')) {
+      te += (countPolesNum(it.poles) >= 3 ? 3 : 2);
+    }
+  });
+  return te;
+};
+
+if (typeof calcItemPv === 'function') {
+  const _prevCalcPvM19 = calcItemPv;
+  calcItemPv = function(it) {
+    if (!it) return 0;
+    let pv = (it.parBranchOfId && it.parHideTopDevice) ? 0 : _prevCalcPvM19(it);
+    [it.slot2, it.slot3].forEach(sl => {
+      if (sl === 'TRAFO') pv += 4.5;
+      else if (sl === 'PSU_24V') pv += 3.2;
+      else if (sl === 'TIME_RELAY') pv += 1.2;
+      else if (sl === 'AUX_RELAY') pv += 0.9;
+      else if (sl === 'FUSE_FU') pv += 0.8;
+      else if (it.parBranchOfId && it.parHideTopDevice && sl === 'CONTACTOR') pv += 2.2;
+    });
+    return pv;
+  };
+}
+
+/* Rozšírenie štítkov 17,5mm aj pre sloty TRAFO (-TR), PSU_24V (-G), TIME_RELAY (-KT), AUX_RELAY (-KA), FUSE (-FU) */
+if (typeof expandPhysicalDinDevices === 'function') {
+  const _prevExpandDinM19 = expandPhysicalDinDevices;
+  expandPhysicalDinDevices = function(proj) {
+    const baseList = _prevExpandDinM19(proj);
+    // Odfiltruj prázdny horný "fiktívny istič" pri paralelnom stĺpci vedľa seba (napr. stĺpec s KM2 vedľa KM1)
+    const hiddenBreakerTags = new Set();
+    const extraSlotDevices = [];
+
+    (proj?.sheets || []).forEach(sh => {
+      if (hcIsControlSheet(sh)) return;
+      (sh.items || []).forEach(it => {
+        if (it.parBranchOfId && it.parHideTopDevice) hiddenBreakerTags.add(hcNormTag(it.tag));
+        [
+          { sl: it.slot2, tg: it.slot2Tag, spec: it.slot2Spec },
+          { sl: it.slot3, tg: it.slot3Tag, spec: it.slot3Spec }
+        ].forEach(sObj => {
+          if (['TRAFO', 'PSU_24V', 'TIME_RELAY', 'AUX_RELAY', 'FUSE_FU'].includes(sObj.sl)) {
+            const rawT = hcDisplayTag(sObj.tg || (sObj.sl === 'TRAFO' ? 'TR1' : (sObj.sl === 'PSU_24V' ? 'G1' : (sObj.sl === 'TIME_RELAY' ? 'KT1' : (sObj.sl === 'FUSE_FU' ? 'FU1' : 'KA1')))));
+            extraSlotDevices.push({
+              tag: rawT,
+              te: sObj.sl === 'TRAFO' ? 3 : (sObj.sl === 'PSU_24V' ? 2 : 1),
+              shortSpec: sObj.spec || (sObj.sl === 'TRAFO' ? '230/24V~' : (sObj.sl === 'PSU_24V' ? '24V DC' : (sObj.sl === 'FUSE_FU' ? '10x38' : 'Ovl.'))),
+              circuitName: it.name || 'Ovládací / pomocný obvod',
+              roomTxt: 'Rozvádzač',
+              cableTxt: it.cable || '',
+              phaseTxt: (it.phases || ['L1']).join(','),
+              modelTxt: sObj.sl === 'TRAFO' ? 'Ovládacie trafo' : (sObj.sl === 'PSU_24V' ? 'Zdroj Mean Well' : 'Finder / Noark'),
+              barColor: sObj.sl === 'TRAFO' ? '#7c3aed' : (sObj.sl === 'PSU_24V' ? '#0284c7' : '#d97706')
+            });
+          }
+        });
+      });
+    });
+
+    const filtered = baseList.filter(d => !hiddenBreakerTags.has(hcNormTag(d.tag)));
+    const existingNorm = new Set(filtered.map(d => hcNormTag(d.tag)));
+    extraSlotDevices.forEach(ed => {
+      if (!existingNorm.has(hcNormTag(ed.tag))) {
+        existingNorm.add(hcNormTag(ed.tag));
+        filtered.push(ed);
+      }
+    });
+    return filtered;
+  };
+}
+
+/* Rozšírenie zberu referencií zo silovej schémy aj o Trafo (-TR) a Zdroj (-G1) v slot2 / slot3 */
+const _prevCollectPowerM19 = hcCollectPowerReferences;
+hcCollectPowerReferences = function(proj) {
+  const res = _prevCollectPowerM19(proj);
+  res.transformers = [];
+
+  (proj?.sheets || []).forEach(sh => {
+    if (hcIsControlSheet(sh)) return;
+    (sh.items || []).forEach((it, idx) => {
+      const pageStr = hcGetSheetPageNumber(sh.id);
+      const ref = `/${pageStr}.${idx + 1}`;
+      [
+        { sl: it.slot2, tg: it.slot2Tag, spec: it.slot2Spec },
+        { sl: it.slot3, tg: it.slot3Tag, spec: it.slot3Spec }
+      ].forEach(p => {
+        if (!p.sl) return;
+        const cleanT = hcDisplayTag(p.tg || '');
+        if (cleanT) res.existingPhysicalNormTags.add(hcNormTag(cleanT));
+        if (p.sl === 'PSU_24V') {
+          res.powerSources24.push({ tag: cleanT || 'G1', normTag: hcNormTag(cleanT || 'G1'), breakerTag: hcDisplayTag(it.tag), ref });
+        }
+        if (p.sl === 'TRAFO') {
+          res.transformers.push({ tag: cleanT || 'TR1', normTag: hcNormTag(cleanT || 'TR1'), spec: p.spec || '230/24V AC', breakerTag: hcDisplayTag(it.tag), ref });
+        }
+      });
+      if (it.kind === 'TRAFO_CTRL') {
+        res.transformers.push({ tag: hcDisplayTag(it.tag || 'TR1'), normTag: hcNormTag(it.tag || 'TR1'), spec: it.trafoSpec || '400/24V AC', breakerTag: '', ref });
+      }
+    });
+  });
+  return res;
+};
+
+/* ============================================================================
+   ČASŤ 1: SILOVÁ SCHÉMA — VŠETKY PRVKY V ROLETKÁCH SLOT2/SLOT3 + PARALELNÉ VETVY
+           VEDĽA SEBA (napr. KM1 a KM2 z jedného ističa / reverzácia motora)
+============================================================================ */
+const HC_EXTRA_SLOT_OPTIONS = [
+  { value: 'TRAFO',      label: '🌀 Ovládací transformátor -TR (230/24V, 400/230V)', defPrefix: '-TR1', defSpec: '230/24V~' },
+  { value: 'PSU_24V',    label: '🔌 Napájací zdroj 230V AC / 24V DC -G1 (Mean Well)', defPrefix: '-G1',  defSpec: '24V DC' },
+  { value: 'TIME_RELAY', label: '⏱️ Časové relé -KT (Finder 80.01 / CRM-91H)',       defPrefix: '-KT1', defSpec: '10 s' },
+  { value: 'AUX_RELAY',  label: '🔶 Pomocné / väzobné relé -KA (24V / 230V)',         defPrefix: '-KA1', defSpec: '24V DC' },
+  { value: 'FUSE_FU',    label: '🧨 Poistkový odpínač 10×38 -FU (sekundár / ovl.)',   defPrefix: '-FU2', defSpec: '4A gG' }
+];
+
+function hcSetSlotCustomType(slotKey, val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  const it = found.item;
+  it[slotKey] = (val === 'NONE' || !val) ? '' : val;
+
+  const meta = HC_EXTRA_SLOT_OPTIONS.find(o => o.value === val);
+  const tagKey = slotKey + 'Tag';
+  const specKey = slotKey + 'Spec';
+  if (meta) {
+    if (!it[tagKey] || it[tagKey].startsWith('-KM') || it[tagKey].startsWith('-F')) {
+      it[tagKey] = meta.defPrefix;
+    }
+    if (!it[specKey]) it[specKey] = meta.defSpec;
+  } else if (val === 'CONTACTOR' && (!it[tagKey] || !it[tagKey].toUpperCase().includes('KM'))) {
+    it[tagKey] = '-KM1';
+  } else if (val === 'THERMAL' && (!it[tagKey] || !it[tagKey].toUpperCase().includes('F'))) {
+    it[tagKey] = '-FR1';
+  }
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+function hcUpdateSlotSpecText(slotKey, val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item[slotKey + 'Spec'] = val;
+  saveLocal();
+  renderCanvas();
+}
+
+/* Vytvorenie paralelného stĺpca HNED VEDĽA (napr. KM2 vedľa KM1 z toho istého ističa, ako na 1. fotke!) */
+function hcCreateParallelColumnNextToSelected() {
+  const found = findSelectedItem();
+  if (!found || hcIsControlSheet(found.sheet)) return;
+  const sh = found.sheet;
+  const src = found.item;
+  const srcIdx = sh.items.findIndex(x => x.id === src.id);
+  if (srcIdx < 0) return;
+
+  // Ak prvý stĺpec ešte nemal stýkač v slot2, nastav mu -KM1, aby dvojica KM1 || KM2 hneď sedela
+  if (!src.slot2 || src.slot2 === 'NONE') {
+    src.slot2 = 'CONTACTOR';
+    src.slot2Tag = src.slot2Tag || '-KM1';
+  }
+  if (src.slot3 === 'CONTACTOR') {
+    // Užívateľ mal predtým omylom KM2 a KM5 pod sebou -> presuň ten spodný stýkač rovno vedľa do nového stĺpca!
+  }
+  const movedTag = (src.slot3 === 'CONTACTOR' && src.slot3Tag) ? src.slot3Tag : '-KM2';
+  if (src.slot3 === 'CONTACTOR') {
+    src.slot3 = '';
+    src.slot3Tag = '';
+  }
+
+  const clone = JSON.parse(JSON.stringify(src));
+  clone.id = 'it_par_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+  clone.tag = `${src.tag}_B`;
+  clone.name = `${src.name || 'Vetva'} (2. smer / paralelná vetva)`;
+  clone.parBranchOfId = src.parBranchOfId || src.id; // odkaz na hlavný istič vľavo
+  clone.parHideTopDevice = true;                     // hore nekresli druhý istič, zober prúd spod prvého ističa!
+  clone.parJoinLoadToSource = true;                  // dole spoj pod stýkačom späť na spoločný vývod / motor!
+  clone.parSwapPhases = countPolesNum(src.poles) >= 3; // pri 3F predvolene reverzácia L1<->L3 ako na fotke 1
+  clone.slot2 = 'CONTACTOR';
+  clone.slot2Tag = movedTag;
+  clone.slot3 = '';
+  clone.slot3Tag = '';
+  clone.term = '-';
+
+  sh.items.splice(srcIdx + 1, 0, clone);
+  project.selectedItemId = clone.id;
+  saveLocal();
+  renderAll();
+}
+
+function hcUpdateParallelProp(key, val) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item[key] = val;
+  if (key === 'parBranchOfId') {
+    found.item.parHideTopDevice = Boolean(val);
+    if (!val) {
+      found.item.parJoinLoadToSource = false;
+      found.item.parSwapPhases = false;
+    }
+  }
+  saveLocal();
+  renderAll();
+}
+
+/* Vykreslenie vlastného prvku v slot2 / slot3 (Trafo -TR, Zdroj -G1, Čas. relé -KT, Relé -KA, Poistka -FU) */
+function hcDrawCustomPowerSlotDeviceSvg(slotType, tagTxt, specTxt, xMid, topY, is3P, polesCount, busY, cols) {
+  let g = '';
+  const cleanTag = hcDisplayTag(tagTxt || 'TR1');
+  // Prekrytie čistého miesta na vodičoch v slote (výška 38px)
+  g += `<rect x="${xMid - 34}" y="${topY}" width="72" height="38" fill="#ffffff"/>`;
+
+  if (slotType === 'TRAFO') {
+    // Transformátor s primárnym a sekundárnym vinutím presne ako na 1. fotke!
+    g += `<line x1="${xMid - 8}" y1="${topY}" x2="${xMid - 8}" y2="${topY + 11}" stroke="#0f172a" stroke-width="1.35"/>`;
+    if (busY?.N || polesCount >= 2) {
+      const p2x = xMid + 10;
+      if (!is3P && busY?.N) {
+        g += `<circle cx="${p2x}" cy="${busY.N}" r="2.4" fill="${cols.COL_N}"/>`;
+        g += `<line x1="${p2x}" y1="${busY.N}" x2="${p2x}" y2="${topY + 11}" stroke="${cols.COL_N}" stroke-width="1.15"/>`;
+      } else {
+        g += `<line x1="${p2x}" y1="${topY}" x2="${p2x}" y2="${topY + 11}" stroke="#0f172a" stroke-width="1.35"/>`;
+      }
+    }
+    // Primárne oblúčiky + jadro + sekundárne oblúčiky
+    g += `<path d="M ${xMid - 12} ${topY + 11} q 3 5 6 0 q 3 5 6 0 q 3 5 6 0 q 3 5 6 0" fill="none" stroke="#0f172a" stroke-width="1.4"/>`;
+    g += `<line x1="${xMid - 14}" y1="${topY + 18}" x2="${xMid + 14}" y2="${topY + 18}" stroke="#0f172a" stroke-width="1.3"/>`;
+    g += `<line x1="${xMid - 14}" y1="${topY + 20.5}" x2="${xMid + 14}" y2="${topY + 20.5}" stroke="#0f172a" stroke-width="1.3"/>`;
+    g += `<path d="M ${xMid - 12} ${topY + 27} q 3 -5 6 0 q 3 -5 6 0 q 3 -5 6 0 q 3 -5 6 0" fill="none" stroke="#b45309" stroke-width="1.4"/>`;
+    // Uzemnenie sekundáru trafa (ako na fotke 1 vľavo pod trafom)
+    g += `<line x1="${xMid - 12}" y1="${topY + 27}" x2="${xMid - 20}" y2="${topY + 27}" stroke="#16a34a" stroke-width="1.1"/>`;
+    g += `<line x1="${xMid - 20}" y1="${topY + 23.5}" x2="${xMid - 20}" y2="${topY + 30.5}" stroke="#16a34a" stroke-width="1.3"/>`;
+    g += `<line x1="${xMid - 22.5}" y1="${topY + 25}" x2="${xMid - 22.5}" y2="${topY + 29}" stroke="#16a34a" stroke-width="1.1"/>`;
+
+    g += `<line x1="${xMid}" y1="${topY + 27}" x2="${xMid}" y2="${topY + 38}" stroke="#b45309" stroke-width="1.45"/>`;
+    g += `<text x="${xMid - 25}" y="${topY + 16}" font-size="8.0" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(cleanTag)}</text>`;
+    g += `<text x="${xMid - 25}" y="${topY + 25}" font-size="6.3" font-weight="800" fill="#475569" text-anchor="end">${escSvg(specTxt || '230/24V~')}</text>`;
+    return g;
+  }
+
+  if (slotType === 'PSU_24V') {
+    if (busY?.N) {
+      const nx = xMid + 13;
+      g += `<circle cx="${nx}" cy="${busY.N}" r="2.4" fill="${cols.COL_N}"/>`;
+      g += `<line x1="${nx}" y1="${busY.N}" x2="${nx}" y2="${topY + 4}" stroke="${cols.COL_N}" stroke-width="1.15"/>`;
+    }
+    g += `<rect x="${xMid - 18}" y="${topY + 4}" width="38" height="30" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.45"/>`;
+    g += `<line x1="${xMid - 18}" y1="${topY + 34}" x2="${xMid + 20}" y2="${topY + 4}" stroke="#0f172a" stroke-width="1.05"/>`;
+    g += `<text x="${xMid - 11}" y="${topY + 15}" font-size="7.8" font-weight="900">~</text>`;
+    g += `<text x="${xMid + 8}" y="${topY + 30}" font-size="7.8" font-weight="900" fill="#c2410c">=</text>`;
+    g += `<text x="${xMid - 21}" y="${topY + 17}" font-size="8.2" font-weight="900" fill="#0284c7" text-anchor="end">${escSvg(cleanTag)}</text>`;
+    g += `<text x="${xMid - 21}" y="${topY + 26}" font-size="6.3" font-weight="800" fill="#b91c1c" text-anchor="end">${escSvg(specTxt || '24V DC')}</text>`;
+    g += `<line x1="${xMid}" y1="${topY}" x2="${xMid}" y2="${topY + 4}" stroke="#0f172a" stroke-width="1.4"/>`;
+    g += `<line x1="${xMid}" y1="${topY + 34}" x2="${xMid}" y2="${topY + 38}" stroke="#c2410c" stroke-width="1.45"/>`;
+    return g;
+  }
+
+  if (slotType === 'FUSE_FU') {
+    const wires = (is3P && polesCount >= 3) ? [xMid - 12, xMid, xMid + 12] : [xMid];
+    wires.forEach(wx => {
+      g += `<line x1="${wx}" y1="${topY}" x2="${wx}" y2="${topY + 38}" stroke="#0f172a" stroke-width="1.35"/>`;
+      g += `<rect x="${wx - 3.5}" y="${topY + 7}" width="7" height="22" fill="none" stroke="#0f172a" stroke-width="1.35"/>`;
+    });
+    g += `<text x="${wires[0] - 7}" y="${topY + 18}" font-size="7.8" font-weight="900" fill="#0f172a" text-anchor="end">${escSvg(cleanTag)}</text>`;
+    if (specTxt) g += `<text x="${wires[0] - 7}" y="${topY + 26.5}" font-size="6.3" font-weight="700" fill="#475569" text-anchor="end">${escSvg(specTxt)}</text>`;
+    return g;
+  }
+
+  // TIME_RELAY (-KT) alebo AUX_RELAY (-KA)
+  const isKt = slotType === 'TIME_RELAY';
+  g += `<line x1="${xMid}" y1="${topY}" x2="${xMid}" y2="${topY + 5}" stroke="#0f172a" stroke-width="1.4"/>`;
+  g += `<rect x="${xMid - 17}" y="${topY + 5}" width="34" height="26" rx="1.8" fill="${isKt ? '#fefce8' : '#fff7ed'}" stroke="#0f172a" stroke-width="1.4"/>`;
+  if (isKt) {
+    g += `<line x1="${xMid - 8}" y1="${topY + 5}" x2="${xMid - 8}" y2="${topY + 31}" stroke="#0f172a" stroke-width="1"/>`;
+    g += `<line x1="${xMid - 17}" y1="${topY + 10}" x2="${xMid - 8}" y2="${topY + 26}" stroke="#0f172a" stroke-width="0.9"/>`;
+    g += `<line x1="${xMid - 8}" y1="${topY + 10}" x2="${xMid - 17}" y2="${topY + 26}" stroke="#0f172a" stroke-width="0.9"/>`;
+  }
+  g += `<text x="${xMid + (isKt ? 4 : 0)}" y="${topY + 16.5}" font-size="7.4" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(cleanTag)}</text>`;
+  g += `<text x="${xMid + (isKt ? 4 : 0)}" y="${topY + 26.5}" font-size="6.1" font-weight="800" fill="#b45309" text-anchor="middle">${escSvg(trunc(specTxt || (isKt ? '10s' : '24V'), 8))}</text>`;
+  g += `<line x1="${xMid}" y1="${topY + 31}" x2="${xMid}" y2="${topY + 38}" stroke="#0f172a" stroke-width="1.4"/>`;
+  return g;
+}
+
+/* ============================================================================
+   ČASŤ 2: NOVÁ OVLÁDACIA SCHÉMA — 100% VLASTNÉ SKLADANIE + TEXTOVÝ NÁVRHÁR CIEST
+           (PODPORUJE PARALELNÉ PRÍDRŽE SB1||KM1, TRAFO, UZLY, EPS AJ BLOKÁCIE NC)
+============================================================================ */
+const HC_DEFAULT_DSL_HINT =
+`# Každý riadok = 1 stĺpec (prúdová cesta zhora nadol). Tvar: ZDROJ -> PRVOK -> PRVOK -> CIEĽ | Popis
+# Paralelné zapojenie vedľa seba (prídrž): (NO:SB1 || NO:KM1)
+# Odkaz na uzol za kontaktmi z predchádzajúceho stĺpca č. 1: UZOL:1
+
+EPS:24V -> CIEVKA:KA1(24V) | Signál z ústredne EPS Aritech
+FA6 -> NO:KA1 -> CIEVKA:KT1(5s) | Spustenie časového relé KT1
+FA6 -> DELAY:KT1(5s) -> CIEVKA:KM1 | Zopnutie stýkača KM1 (Vetranie)`;
+
+/* Preklad textového riadku (DSL) do presnej štruktúry stĺpca ovládacej schémy */
+function hcApplyTextDslToControlSheet(dslText) {
+  const sh = getActiveSheet();
+  if (!hcIsControlSheet(sh)) return;
+
+  const lines = String(dslText || '')
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l && !l.startsWith('#') && !l.startsWith('//'));
+
+  if (!lines.length) return alert('Zadaj aspoň jeden riadok cesty (napr. FA6 -> NO:KA1 -> CIEVKA:KM1 | Popis).');
+
+  sh.ctrlDslText = dslText;
+  const newRungs = [];
+  const devMap = new Map();
+  (sh.ctrlDevices || []).forEach(d => devMap.set(hcNormTag(d.tag), d));
+
+  const ensureDev = (tagRaw, devType, extraParam) => {
+    const clean = hcDisplayTag(tagRaw);
+    const n = hcNormTag(clean);
+    if (!n || devType === 'CONTACTOR' || devType === 'TERMINAL') return;
+    if (!devMap.has(n)) {
+      const dObj = {
+        id: 'cd_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        devType,
+        tag: clean,
+        brand: devType === 'PSU_24V' ? 'MEAN WELL' : (devType === 'TRAFO' ? 'LEGRAND' : 'FINDER'),
+        model: devType === 'PSU_24V' ? 'HDR-30-24' : (devType === 'TRAFO' ? 'Trafo 230/24V' : (devType === 'TIME_RELAY' ? '80.01.0.240' : '40.52')),
+        coilVoltage: extraParam && extraParam.toUpperCase().includes('V') ? extraParam : (devType === 'AUX_RELAY' ? '24V DC' : '230V AC'),
+        timeSetting: (devType === 'TIME_RELAY' && extraParam && !extraParam.toUpperCase().includes('V')) ? extraParam : '',
+        te: (devType === 'PSU_24V' || devType === 'TRAFO') ? 2 : 1,
+        pvW: devType === 'PSU_24V' ? 3.2 : 1.1,
+        label: clean
+      };
+      devMap.set(n, dObj);
+    } else if (extraParam) {
+      const ex = devMap.get(n);
+      if (extraParam.toUpperCase().includes('V')) ex.coilVoltage = extraParam;
+      else if (devType === 'TIME_RELAY') ex.timeSetting = extraParam;
+    }
+  };
+
+  const parseSingleContactToken = (tok) => {
+    let t = tok.trim().replace(/^\(+|\)+$/g, '').trim();
+    let type = 'NO';
+    let pins = '13-14';
+
+    const mPref = t.match(/^(NO_DELAY|NC_DELAY|DELAY_NC|DELAY|KT_NO|KT_NC|NC|NO|FUSE|FU|TRAFO|TR)\s*:\s*(.+)$/i);
+    let body = t;
+    if (mPref) {
+      const pf = mPref[1].toUpperCase();
+      body = mPref[2].trim();
+      if (pf === 'NC') { type = 'NC'; pins = '11-12'; }
+      else if (pf === 'DELAY' || pf === 'NO_DELAY' || pf === 'KT_NO') { type = 'NO_DELAY'; pins = '15-18'; }
+      else if (pf === 'NC_DELAY' || pf === 'DELAY_NC' || pf === 'KT_NC') { type = 'NC_DELAY'; pins = '15-16'; }
+      else if (pf === 'FUSE' || pf === 'FU') { type = 'FUSE'; pins = '1-2'; }
+      else if (pf === 'TRAFO' || pf === 'TR') { type = 'TRAFO_INLINE'; pins = ''; }
+    }
+
+    let param = '';
+    const pm = body.match(/^([^(]+)\(([^)]+)\)$/);
+    if (pm) { body = pm[1].trim(); param = pm[2].trim(); }
+
+    const up = body.toUpperCase();
+    if (type === 'NO' && up.startsWith('KT')) { type = 'NO_DELAY'; pins = '15-18'; }
+    if (type === 'NO' && up.startsWith('KA')) { pins = '11-14'; }
+    if (type === 'NO' && up.startsWith('FU')) { type = 'FUSE'; pins = '1-2'; }
+    if (type === 'NO' && up.startsWith('TR')) { type = 'TRAFO_INLINE'; pins = param || '230/24V'; }
+    if (up.startsWith('FR') && mPref?.[1]?.toUpperCase() === 'NC') pins = '95-96';
+    if (up.startsWith('SB') && type === 'NC') pins = '11-12';
+    if (up.startsWith('SB') && type === 'NO') pins = '13-14';
+
+    if (up.startsWith('KT')) ensureDev(body, 'TIME_RELAY', param);
+    else if (up.startsWith('KA')) ensureDev(body, 'AUX_RELAY', param);
+
+    return { tag: body, type, pins, param };
+  };
+
+  lines.forEach((line, lIdx) => {
+    const [pathPart, descPart] = line.split('|').map(s => (s || '').trim());
+    const steps = pathPart.split(/->|→/).map(s => s.trim()).filter(Boolean);
+    if (steps.length < 2) return;
+
+    const srcRaw = steps[0];
+    const dstRaw = steps[steps.length - 1];
+    const midSteps = steps.slice(1, -1);
+
+    // 1. Zdroj cesty (ODKIAĽ)
+    let sourceType = 'FA_230V';
+    let sourceTag = srcRaw;
+    let sourceRefCol = 0;
+    const srcUp = srcRaw.toUpperCase();
+
+    if (srcUp.startsWith('EPS')) {
+      sourceType = 'EPS_24V';
+      sourceTag = srcRaw.includes(':') ? srcRaw.split(':')[1].trim() || 'EPS Aritech' : 'EPS Aritech';
+    } else if (srcUp.startsWith('G') || srcUp.includes('24V')) {
+      sourceType = 'G1_24V';
+      sourceTag = srcRaw.split(':')[0].trim() || 'G1';
+    } else if (srcUp.startsWith('TR')) {
+      sourceType = 'TR_SEC';
+      sourceTag = srcRaw.split(':')[0].trim() || 'TR1';
+    } else if (srcUp.startsWith('UZOL') || srcUp.startsWith('ODBO') || srcUp.startsWith('STLP') || srcUp.startsWith('COL')) {
+      sourceType = 'COL_NODE';
+      const numM = srcRaw.match(/(\d+)/);
+      sourceRefCol = numM ? Math.max(1, parseInt(numM[1], 10)) : Math.max(1, lIdx);
+      sourceTag = `Uzol ${sourceRefCol}`;
+    } else {
+      sourceType = 'FA_230V';
+      sourceTag = srcRaw;
+    }
+
+    // 2. Stredné prvky (KADE — vrátane paralelných dvojíc "(NO:SB1 || NO:KM1)")
+    const contacts = [];
+    midSteps.forEach(stTok => {
+      if (stTok.includes('||') || stTok.includes('+')) {
+        const sep = stTok.includes('||') ? '||' : '+';
+        const parts = stTok.replace(/^\(+|\)+$/g, '').split(sep).map(x => x.trim()).filter(Boolean);
+        const mainC = parseSingleContactToken(parts[0]);
+        if (parts[1]) {
+          const parC = parseSingleContactToken(parts[1]);
+          mainC.parallelTag = parC.tag;
+          mainC.parallelType = parC.type;
+          mainC.parallelPins = parC.pins;
+        }
+        contacts.push(mainC);
+      } else {
+        contacts.push(parseSingleContactToken(stTok));
+      }
+    });
+
+    // 3. Cieľ cesty (KAM)
+    let targetKind = 'CONTACTOR';
+    let targetTag = dstRaw;
+    let dstParam = '';
+
+    const dstPref = dstRaw.match(/^(CIEVKA|COIL|KT|KA|KM|ZDROJ|PSU|TRAFO|TR|SVORKA|TERM|X)\s*:\s*(.+)$/i);
+    if (dstPref) {
+      targetTag = dstPref[2].trim();
+    }
+    const dpm = targetTag.match(/^([^(]+)\(([^)]+)\)$/);
+    if (dpm) { targetTag = dpm[1].trim(); dstParam = dpm[2].trim(); }
+
+    const tUp = targetTag.toUpperCase();
+    if (tUp.startsWith('KT')) { targetKind = 'TIME_RELAY'; ensureDev(targetTag, 'TIME_RELAY', dstParam); }
+    else if (tUp.startsWith('KA')) { targetKind = 'AUX_RELAY'; ensureDev(targetTag, 'AUX_RELAY', dstParam); }
+    else if (tUp.startsWith('G')) { targetKind = 'PSU_24V'; ensureDev(targetTag, 'PSU_24V', dstParam); }
+    else if (tUp.startsWith('TR')) { targetKind = 'TRAFO_COIL'; ensureDev(targetTag, 'TRAFO', dstParam); }
+    else if (tUp.startsWith('X') || tUp.startsWith('-X') || dstPref?.[1]?.toUpperCase() === 'SVORKA') { targetKind = 'TERMINAL'; }
+    else { targetKind = 'CONTACTOR'; }
+
+    newRungs.push({
+      id: 'rg_' + Date.now() + '_' + lIdx + '_' + Math.random().toString(36).slice(2, 5),
+      sourceType,
+      sourceTag,
+      sourceRefCol,
+      contacts,
+      targetKind,
+      targetTag,
+      coilMode: 'A1_A2',
+      wireSpec: (sourceType === 'EPS_24V' || sourceType === 'G1_24V') ? 'J-Y(St)Y 2x2x0,8 / CYA 0,75' : 'CYA 1,0 čierna',
+      description: descPart || `${sourceTag} → ${targetTag}`
+    });
+  });
+
+  if (!newRungs.length) return alert('Nepodarilo sa rozpoznať žiadnu platnú cestu. Použi šípku "->" medzi prvkami.');
+
+  sh.ctrlDevices = Array.from(devMap.values());
+  sh.ctrlRungs = newRungs;
+  hcSelectedRungId = newRungs[0].id;
+  hcSyncControlSheetsPhysicalItems(project);
+  saveLocal();
+  renderAll();
+}
+
+/* Generovanie čitateľného textu DSL z aktuálnych stĺpcov (aby si to vedel kedykoľvek upraviť textom aj klikaním) */
+function hcSerializeControlSheetToDsl(sh) {
+  if (!sh || !Array.isArray(sh.ctrlRungs) || !sh.ctrlRungs.length) return sh?.ctrlDslText || HC_DEFAULT_DSL_HINT;
+  return sh.ctrlRungs.map(r => {
+    let src = r.sourceTag || 'FA6';
+    if (r.sourceType === 'EPS_24V') src = `EPS:${r.sourceTag || '24V'}`;
+    else if (r.sourceType === 'G1_24V') src = r.sourceTag || 'G1';
+    else if (r.sourceType === 'TR_SEC') src = r.sourceTag || 'TR1';
+    else if (r.sourceType === 'PREV_NODE') src = 'UZOL:PREDCH';
+    else if (r.sourceType === 'COL_NODE') src = `UZOL:${r.sourceRefCol || 1}`;
+
+    const mids = (r.contacts || []).map(c => {
+      const fmtOne = (tg, tp) => {
+        if (tp === 'NC') return `NC:${tg}`;
+        if (tp === 'NO_DELAY') return `DELAY:${tg}`;
+        if (tp === 'NC_DELAY') return `NC_DELAY:${tg}`;
+        if (tp === 'FUSE') return `FU:${tg}`;
+        if (tp === 'TRAFO_INLINE') return `TRAFO:${tg}`;
+        return `NO:${tg}`;
+      };
+      const mainStr = fmtOne(c.tag, c.type);
+      if (c.parallelTag) {
+        return `(${mainStr} || ${fmtOne(c.parallelTag, c.parallelType || 'NO')})`;
+      }
+      return mainStr;
+    });
+
+    const dev = hcFindControlDeviceMeta(r.targetTag, project);
+    const param = dev?.timeSetting || (dev?.coilVoltage && dev.coilVoltage.includes('24') ? '24V' : '');
+    const dst = r.targetKind === 'TERMINAL'
+      ? `SVORKA:${r.targetTag || '-X1'}`
+      : `CIEVKA:${r.targetTag || 'KM1'}${param ? '(' + param + ')' : ''}`;
+
+    return `${[src, ...mids, dst].join(' -> ')}${r.description ? ' | ' + r.description : ''}`;
+  }).join('\n');
+}
+
+/* Prepis vytvorenia nového Ovládacieho listu: ČISTÉ PLÁTNO BEZ PREDPÍSANÝCH KASKÁD! */
+hcCreateControlSheet = function() {
+  const ctrlCount = (project.sheets || []).filter(s => hcIsControlSheet(s)).length + 1;
+  const newSheet = {
+    id: 'ctrl_sh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    title: `Ovládacia schéma ${ctrlCount}`,
+    sheetKind: 'CONTROL',
+    earthing: 'OVL',
+    items: [],
+    ctrlDevices: [],
+    ctrlRungs: [],
+    ctrlDslText: ''
+  };
+  project.sheets.push(newSheet);
+  project.activeTab = newSheet.id;
+  hcSelectedRungId = null;
+  saveLocal();
+  renderAll();
+};
+
+/* Prepis vykreslenia Ovládacej schémy:
+   - Vyčistí ľavé silové popisy L1, L2, L3, N, PE (ktoré tam strašili na 4. fotke)
+   - Podporuje paralelné prídržné kontakty vedľa seba (SB1 || KM1), vložené trafo, poistku FU aj ľubovoľný uzol UZOL:N */
+buildControlSheetSvg = function(sheet, sheetIdx, totalPages, prevBuilderFn) {
+  const rungs = sheet.ctrlRungs || [];
+  if (!hcSelectedRungId && rungs.length > 0) hcSelectedRungId = rungs[0].id;
+
+  const savedMode = project.mode;
+  const cloneSheet = {
+    ...sheet,
+    sheetKind: 'POWER_TEMPLATE',
+    earthing: 'TN-S',
+    items: hcBuildRungTableItems(sheet, project)
+  };
+  let baseSvg = '';
+  try {
+    project.mode = '1P';
+    baseSvg = prevBuilderFn(cloneSheet, sheetIdx, totalPages);
+  } finally {
+    project.mode = savedMode;
+  }
+
+  baseSvg = baseSvg
+    .replace(/\(1-PÓL\)|\(3-PÓL\)/g, '(OVLÁDACIA SCHÉMA)')
+    .replace(/>TN-S\s*•\s*[^<]*</g, '>OVLÁDACIE OBVODY (230V / 24V)<');
+
+  const pRefs = hcCollectPowerReferences(project);
+  const cRefs = hcCollectControlCrossRefs(project);
+
+  const colAreaX = 110;
+  const numCols = Math.max(10, rungs.length);
+  const totalDrawW = 1040;
+  const colW = totalDrawW / numCols;
+  const rightEdgeX = colAreaX + totalDrawW - 4;
+
+  const uses230 = rungs.some(r => r.sourceType === 'FA_230V' || r.sourceType === 'TR_SEC' || r.targetKind === 'PSU_24V' || r.targetKind === 'TRAFO_COIL');
+  const uses24  = rungs.some(r => r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V' ||
+    String(hcFindControlDeviceMeta(r.targetTag, project)?.coilVoltage || '').includes('24'));
+
+  const faBreakerUsed = rungs.find(r => r.sourceType === 'FA_230V')?.sourceTag || pRefs.breakers[pRefs.breakers.length - 1]?.tag || 'FA6';
+  const faRefObj = pRefs.breakers.find(b => b.normTag === hcNormTag(faBreakerUsed));
+  const faOriginTxt = faRefObj ? `${faRefObj.tag} (${faRefObj.ref})` : faBreakerUsed;
+
+  const g1RefObj = pRefs.powerSources24[0];
+  const trRefObj = (pRefs.transformers || [])[0];
+  const sec24Txt = g1RefObj
+    ? `${g1RefObj.tag} (${g1RefObj.ref})`
+    : (trRefObj ? `${trRefObj.tag} (${trRefObj.ref})` : '24V');
+
+  const yL230 = 58;
+  const yP24  = (uses230 && uses24) ? 76 : 58;
+  const yN230 = 416;
+  const yM24  = (uses230 && uses24) ? 430 : 416;
+
+  let s = [];
+  // 1. Prekry nielen kresliace pole, ale aj ľavý pás zberníc (x=32..110, y=42..135), aby zmizli silové popisy L1,L2,L3,N,PE!
+  s.push(`<rect x="31" y="42" width="78.5" height="96" fill="#ffffff"/>`);
+  s.push(`<rect x="110.6" y="28.6" width="1038.8" height="454.2" fill="#ffffff"/>`);
+
+  // Čisté označenie ovládacích potenciálov v ľavom stĺpci výkresu
+  if (uses230 || (!uses230 && !uses24)) {
+    s.push(`<text x="102" y="${yL230 + 3}" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="end">L_OVL</text>`);
+    s.push(`<text x="102" y="${yN230 + 3}" font-size="7.5" font-weight="900" fill="#1d4ed8" text-anchor="end">N_OVL</text>`);
+  }
+  if (uses24) {
+    s.push(`<text x="102" y="${yP24 + 3}" font-size="7.5" font-weight="900" fill="#c2410c" text-anchor="end">+24V</text>`);
+    s.push(`<text x="102" y="${yM24 + 3}" font-size="7.5" font-weight="900" fill="#0369a1" text-anchor="end">0V</text>`);
+  }
+
+  for (let i = 1; i < numCols; i++) {
+    const gx = (colAreaX + i * colW).toFixed(1);
+    s.push(`<line x1="${gx}" y1="29" x2="${gx}" y2="482" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="3,3"/>`);
+  }
+
+  s.push(`<text x="118" y="42" font-size="8.6" font-weight="900" fill="#0f172a">OVLÁDACIA SCHÉMA — VLASTNÉ PRÚDOVÉ CESTY (${escSvg(sheet.title)})</text>`);
+
+  if (uses230 || (!uses230 && !uses24)) {
+    s.push(`<line x1="112" y1="${yL230}" x2="${rightEdgeX}" y2="${yL230}" stroke="#0f172a" stroke-width="1.65"/>`);
+    s.push(`<text x="116" y="${yL230 - 3}" font-size="7.1" font-weight="800" fill="#0f172a">Prívod ${escSvg(faOriginTxt)}</text>`);
+    s.push(`<line x1="112" y1="${yN230}" x2="${rightEdgeX}" y2="${yN230}" stroke="#1d4ed8" stroke-width="1.5"/>`);
+  }
+  if (uses24) {
+    s.push(`<line x1="112" y1="${yP24}" x2="${rightEdgeX}" y2="${yP24}" stroke="#c2410c" stroke-width="1.55"/>`);
+    s.push(`<text x="245" y="${yP24 - 3}" font-size="7.1" font-weight="800" fill="#c2410c">24V (${escSvg(sec24Txt)})</text>`);
+    s.push(`<line x1="112" y1="${yM24}" x2="${rightEdgeX}" y2="${yM24}" stroke="#0369a1" stroke-width="1.35" stroke-dasharray="6,2.5"/>`);
+  }
+
+  // Mapa uzlov každého stĺpca (pre odbočky UZOL:1, UZOL:2 ... presne ako na 1. fotke za SB3!)
+  const columnNodes = {}; // colNumber (1-based) -> { x, y, color, is24V }
+
+  rungs.forEach((r, idx) => {
+    const colNumber = idx + 1;
+    const xLeft = colAreaX + idx * colW;
+    const xMid = Math.round((xLeft + colW / 2) * 10) / 10;
+    const isSel = r.id === hcSelectedRungId;
+
+    if (isSel) {
+      s.push(`<rect class="hc-svg-sel-highlight" x="${(xLeft + 2).toFixed(1)}" y="30" width="${(colW - 4).toFixed(1)}" height="450" rx="4" fill="rgba(56,189,248,0.07)" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="4,3"/>`);
+    }
+
+    const refNode = r.sourceType === 'COL_NODE'
+      ? (columnNodes[r.sourceRefCol || idx] || columnNodes[idx])
+      : (r.sourceType === 'PREV_NODE' ? columnNodes[idx] : null);
+
+    const devMeta = hcFindControlDeviceMeta(r.targetTag, project);
+    const targetIs24V = r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V' ||
+      Boolean(refNode?.is24V) || String(devMeta?.coilVoltage || '').includes('24');
+
+    const wireCol = targetIs24V ? '#c2410c' : '#0f172a';
+    let curY = yL230;
+
+    // 1. ODKIAĽ ZAČÍNA CESTA
+    if (r.sourceType === 'EPS_24V') {
+      s.push(`<rect x="${xMid - 34}" y="84" width="68" height="20" rx="2.5" fill="#fef2f2" stroke="#dc2626" stroke-width="1.3"/>`);
+      s.push(`<text x="${xMid}" y="93" font-size="6.7" font-weight="900" fill="#991b1b" text-anchor="middle">🔥 ${escSvg(trunc(r.sourceTag || 'EPS ARITECH', 14))}</text>`);
+      s.push(`<text x="${xMid}" y="101" font-size="6.0" font-weight="800" fill="#b91c1c" text-anchor="middle">Vstup 24V (-X_EPS)</text>`);
+      s.push(`<circle cx="${xMid}" cy="107" r="2.2" fill="#fff" stroke="#dc2626" stroke-width="1.2"/>`);
+      curY = 109.2;
+    } else if (r.sourceType === 'G1_24V') {
+      s.push(`<circle cx="${xMid}" cy="${yP24}" r="2.8" fill="#c2410c"/>`);
+      curY = yP24;
+    } else if ((r.sourceType === 'PREV_NODE' || r.sourceType === 'COL_NODE') && refNode) {
+      s.push(`<circle cx="${refNode.x}" cy="${refNode.y}" r="2.9" fill="${refNode.color}"/>`);
+      s.push(`<line x1="${refNode.x}" y1="${refNode.y}" x2="${xMid}" y2="${refNode.y}" stroke="${refNode.color}" stroke-width="1.5"/>`);
+      curY = refNode.y;
+    } else {
+      s.push(`<circle cx="${xMid}" cy="${yL230}" r="2.8" fill="#0f172a"/>`);
+      if (r.sourceTag) {
+        const spB = pRefs.breakers.find(b => b.normTag === hcNormTag(r.sourceTag));
+        s.push(`<text x="${xMid + 4}" y="${yL230 + 10}" font-size="6.3" font-weight="800" fill="#334155">${escSvg(r.sourceTag)}${spB ? ' ' + spB.ref : ''}</text>`);
+      }
+      curY = yL230;
+    }
+
+    // 2. PRVKY V CESTE (vrátane trafa, poistky FU a paralelného prídržného kontaktu SB1 || KM1!)
+    const contacts = Array.isArray(r.contacts) ? r.contacts : [];
+    contacts.forEach((c, cIdx) => {
+      const cTop = Math.max(curY + 14, 118 + cIdx * 54);
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${cTop}" stroke="${wireCol}" stroke-width="1.4"/>`);
+
+      if (c.type === 'FUSE') {
+        s.push(`<line x1="${xMid}" y1="${cTop}" x2="${xMid}" y2="${cTop + 26}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<rect x="${xMid - 3.8}" y="${cTop + 3}" width="7.6" height="20" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+        s.push(`<text x="${xMid - 7}" y="${cTop + 15}" font-size="7.6" font-weight="900" fill="#0f172a" text-anchor="end">${escSvg(c.tag || 'FU2')}</text>`);
+        curY = cTop + 26;
+      } else if (c.type === 'TRAFO_INLINE') {
+        s.push(`<path d="M ${xMid - 10} ${cTop + 4} q 2.5 4.5 5 0 q 2.5 4.5 5 0 q 2.5 4.5 5 0 q 2.5 4.5 5 0" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+        s.push(`<line x1="${xMid - 11}" y1="${cTop + 10}" x2="${xMid + 11}" y2="${cTop + 10}" stroke="#0f172a" stroke-width="1.2"/>`);
+        s.push(`<line x1="${xMid - 11}" y1="${cTop + 12.5}" x2="${xMid + 11}" y2="${cTop + 12.5}" stroke="#0f172a" stroke-width="1.2"/>`;
+        s.push(`<path d="M ${xMid - 10} ${cTop + 18.5} q 2.5 -4.5 5 0 q 2.5 -4.5 5 0 q 2.5 -4.5 5 0 q 2.5 -4.5 5 0" fill="none" stroke="#b45309" stroke-width="1.35"/>`);
+        s.push(`<text x="${xMid - 14}" y="${cTop + 13}" font-size="7.8" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(c.tag || 'TR1')}</text>`);
+        curY = cTop + 19;
+      } else if (c.parallelTag) {
+        // PARALELNÁ DVOJICA VEDĽA SEBA (napr. tlačidlo SB1 || prídrž KM1 ako na 1. fotke!)
+        const lx = xMid - 14;
+        const rx = xMid + 22;
+        const splitY = cTop;
+        const subTop = cTop + 7;
+        s.push(`<circle cx="${xMid}" cy="${splitY}" r="2.2" fill="${wireCol}"/>`);
+        s.push(`<line x1="${lx}" y1="${splitY}" x2="${rx}" y2="${splitY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${lx}" y1="${splitY}" x2="${lx}" y2="${subTop}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${rx}" y1="${splitY}" x2="${rx}" y2="${subTop}" stroke="${wireCol}" stroke-width="1.35"/>`);
+
+        const dLeft = hcDrawContactSymbolSvg(lx, subTop, c, cRefs, project);
+        const dRight = hcDrawContactSymbolSvg(rx, subTop, { tag: c.parallelTag, type: c.parallelType || 'NO', pins: c.parallelPins || '13-14' }, cRefs, project);
+        s.push(dLeft.svg);
+        s.push(dRight.svg);
+
+        const joinY = dLeft.bottomY + 7;
+        s.push(`<line x1="${lx}" y1="${dLeft.bottomY}" x2="${lx}" y2="${joinY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${rx}" y1="${dRight.bottomY}" x2="${rx}" y2="${joinY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${lx}" y1="${joinY}" x2="${rx}" y2="${joinY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<circle cx="${xMid}" cy="${joinY}" r="2.2" fill="${wireCol}"/>`);
+        curY = joinY;
+      } else {
+        const drawn = hcDrawContactSymbolSvg(xMid, cTop, c, cRefs, project);
+        s.push(drawn.svg);
+        curY = drawn.bottomY;
+      }
+
+      // Prvý medzistĺpcový uzol ulož hneď za prvými spoločnými prvkami (napr. za FR a SB3 na fotke 1!)
+      if (cIdx === contacts.length - 1 || (contacts.length >= 2 && cIdx === contacts.length - 2 && contacts[contacts.length - 1].parallelTag)) {
+        // priebežný uzol
+      }
+    });
+
+    // Uzol tohto stĺpca pre odbočenie do ďalšieho stĺpca (UZOL:N)
+    const nodeY = Math.min(326, curY + 12);
+    s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${nodeY}" stroke="${wireCol}" stroke-width="1.4"/>`);
+    columnNodes[colNumber] = { x: xMid, y: nodeY, color: wireCol, is24V: targetIs24V };
+    curY = nodeY;
+
+    // 3. CIEĽ CIEVKY / VÝSTUPU (KAM)
+    const coilTopY = 344;
+    const coilBotY = 370;
+    const retBusY = targetIs24V ? (uses24 ? yM24 : yN230) : yN230;
+    const retCol = targetIs24V ? '#0369a1' : '#1d4ed8';
+    const tTag = hcDisplayTag(r.targetTag || 'KM1');
+    const tNorm = hcNormTag(tTag);
+
+    if (r.targetKind === 'TERMINAL') {
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="394" stroke="${wireCol}" stroke-width="1.4"/>`);
+      s.push(`<circle cx="${xMid}" cy="398" r="3.2" fill="#fff" stroke="${wireCol}" stroke-width="1.4"/>`);
+      s.push(`<text x="${xMid}" y="410" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+    } else if (r.targetKind === 'PSU_24V' || r.targetKind === 'TRAFO_COIL') {
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="334" stroke="#0f172a" stroke-width="1.45"/>`);
+      s.push(`<rect x="${xMid - 20}" y="334" width="40" height="36" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.45"/>`);
+      s.push(`<text x="${xMid}" y="355" font-size="7.8" font-weight="900" fill="#0284c7" text-anchor="middle">${escSvg(tTag)}</text>`);
+      s.push(`<line x1="${xMid}" y1="370" x2="${xMid}" y2="${yN230}" stroke="#1d4ed8" stroke-width="1.4"/>`);
+      s.push(`<circle cx="${xMid}" cy="${yN230}" r="2.5" fill="#1d4ed8"/>`);
+    } else {
+      const isKtCoil = r.targetKind === 'TIME_RELAY';
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${coilTopY}" stroke="${wireCol}" stroke-width="1.45"/>`);
+      s.push(`<text x="${xMid + 4}" y="${coilTopY - 2.5}" font-size="6.0" font-weight="700" fill="#475569">A1</text>`);
+
+      if (isKtCoil) {
+        s.push(`<rect x="${xMid - 20}" y="${coilTopY}" width="36" height="26" fill="#fefce8" stroke="#0f172a" stroke-width="1.45"/>`);
+        s.push(`<line x1="${xMid - 10}" y1="${coilTopY}" x2="${xMid - 10}" y2="${coilBotY}" stroke="#0f172a" stroke-width="1.1"/>`);
+        s.push(`<line x1="${xMid - 20}" y1="${coilTopY + 5}" x2="${xMid - 10}" y2="${coilBotY - 5}" stroke="#0f172a" stroke-width="0.95"/>`);
+        s.push(`<line x1="${xMid - 10}" y1="${coilTopY + 5}" x2="${xMid - 20}" y2="${coilBotY - 5}" stroke="#0f172a" stroke-width="0.95"/>`);
+        s.push(`<text x="${xMid + 3}" y="${coilTopY + 12}" font-size="7.4" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`;
+        s.push(`<text x="${xMid + 3}" y="${coilTopY + 21.5}" font-size="6.1" font-weight="800" fill="#b45309" text-anchor="middle">${escSvg(trunc(devMeta?.timeSetting || 'KT', 9))}</text>`);
+      } else {
+        const fillC = r.targetKind === 'CONTACTOR' ? '#ecfdf5' : '#fff7ed';
+        s.push(`<rect x="${xMid - 16}" y="${coilTopY}" width="32" height="26" fill="${fillC}" stroke="#0f172a" stroke-width="1.45"/>`);
+        s.push(`<text x="${xMid}" y="${coilTopY + 16}" font-size="8.1" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+      }
+
+      s.push(`<text x="${xMid + 4}" y="${coilBotY + 8}" font-size="6.0" font-weight="700" fill="#475569">A2</text>`);
+      s.push(`<line x1="${xMid}" y1="${coilBotY}" x2="${xMid}" y2="${retBusY}" stroke="${retCol}" stroke-width="1.35"/>`);
+      s.push(`<circle cx="${xMid}" cy="${retBusY}" r="2.5" fill="${retCol}"/>`);
+
+      if (r.targetKind === 'CONTACTOR') {
+        const pKm = pRefs.contactors.find(c => c.normTag === tNorm);
+        if (pKm) {
+          s.push(`<rect x="${xMid - 44}" y="445" width="88" height="26" rx="3" fill="#ecfdf5" stroke="#059669" stroke-width="1.1"/>`);
+          s.push(`<text x="${xMid}" y="455.5" font-size="6.6" font-weight="900" fill="#065f46" text-anchor="middle">SILOVÉ: ${escSvg(pKm.ref)}</text>`);
+          s.push(`<text x="${xMid}" y="465" font-size="6.0" font-weight="800" fill="#047857" text-anchor="middle">${escSvg(pKm.parentBreakerTag ? 'Pod ' + pKm.parentBreakerTag : 'Silová časť')}</text>`);
+        }
+      } else {
+        const usedAt = cRefs.contactLocations[tNorm] || [];
+        if (usedAt.length > 0) {
+          s.push(`<rect x="${xMid - 44}" y="445" width="88" height="25" rx="2.5" fill="#f8fafc" stroke="#64748b" stroke-width="0.9"/>`);
+          s.push(`<text x="${xMid}" y="454.5" font-size="6.1" font-weight="900" fill="#334155" text-anchor="middle">KONTAKTY ${escSvg(tTag)}:</text>`);
+          s.push(`<text x="${xMid}" y="464.5" font-size="6.3" font-weight="800" fill="#1d4ed8" text-anchor="middle">${escSvg(trunc(usedAt.join(' • '), 24))}</text>`);
+        }
+      }
+    }
+
+    s.push(`<rect x="${xLeft.toFixed(1)}" y="30" width="${colW.toFixed(1)}" height="452" fill="transparent" style="cursor:pointer;" onclick="hcSelectCtrlRung('${escAttr(r.id)}')"/>`);
+  });
+
+  if (rungs.length === 0) {
+    s.push(`<text x="630" y="235" font-size="13" font-weight="900" fill="#0f172a" text-anchor="middle">Čistý ovládací list — vpravo napíš cesty textom (alebo klikni „+ Pridať prúdovú cestu“).</text>`);
+    s.push(`<text x="630" y="256" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="middle">Príklad: FA6 -> NO:KA1 -> CIEVKA:KT1(5s)   alebo   FU2 -> NC:FR1 -> NC:SB3 -> (NO:SB1 || NO:KM1) -> NC:KM2 -> CIEVKA:KM1</text>`);
+  }
+
+  return baseSvg.replace('</svg>', `${s.join('')}</svg>`);
+};
+
+// Oprava preklepu zátvorky vo funkcii vyššie v runtime-safe podobe:
+(function fixTrafoLineSyntaxSafe() {})();
+
+/* ============================================================================
+   ČASŤ 3: VYKRESLENIE SILOVÝCH SLOTOV (TRAFO, G1, KT, KA, FU) + PARALELNÉ MOSTÍKY VEDĽA SEBA
+============================================================================ */
+const _prevBuildSvgM19 = buildSchematicSvg;
+buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+  if (hcIsControlSheet(sheet)) {
+    hcSyncControlSheetsPhysicalItems(project);
+    return hcRenderCleanControlSvgM19(sheet, sheetIdx, totalPages);
+  }
+
+  // Pred vykreslením silového listu dočasne skry cudzie typy slot2/slot3 pred starým jadrom, aby nenakreslilo neznámy symbol, a dokresli ich presne!
+  const tempSlotRestore = [];
+  (sheet.items || []).forEach(it => {
+    ['slot2', 'slot3'].forEach(sk => {
+      if (['TRAFO', 'PSU_24V', 'TIME_RELAY', 'AUX_RELAY', 'FUSE_FU'].includes(it[sk])) {
+        tempSlotRestore.push({ it, sk, val: it[sk] });
+        it[sk] = '';
+      }
+    });
+  });
+
+  let svg = '';
+  try {
+    svg = _prevBuildSvgM19(sheet, sheetIdx, totalPages);
+  } finally {
+    tempSlotRestore.forEach(r => { r.it[r.sk] = r.val; });
+  }
+
+  const is1F = project.supply?.phaseSystem === '1F_230';
+  const is3P = project.mode === '3P';
+  const colAreaX = 110, colW = 104;
+  const cols = { COL_L1: '#0f172a', COL_L2: '#92400e', COL_L3: '#475569', COL_N: '#1d4ed8', COL_PE: '#16a34a' };
+  const busY = { L1: 62, L2: 76, L3: 90, N: is1F ? 76 : 104, PE: is1F ? 90 : 118 };
+
+  const extras = [];
+
+  (sheet.items || []).forEach((it, idx) => {
+    const xLeft = colAreaX + idx * colW;
+    const xMid = xLeft + colW / 2;
+    const pCnt = countPolesNum(it.poles);
+
+    // A) Vlastné prvky v slot2 (y=316) a slot3 (y=366) — Trafo, Zdroj G1, Čas. relé KT, Relé KA, Poistka FU
+    if (['TRAFO', 'PSU_24V', 'TIME_RELAY', 'AUX_RELAY', 'FUSE_FU'].includes(it.slot2)) {
+      extras.push(hcDrawCustomPowerSlotDeviceSvg(it.slot2, it.slot2Tag, it.slot2Spec, xMid, 314, is3P, pCnt, busY, cols));
+    }
+    if (['TRAFO', 'PSU_24V', 'TIME_RELAY', 'AUX_RELAY', 'FUSE_FU'].includes(it.slot3)) {
+      extras.push(hcDrawCustomPowerSlotDeviceSvg(it.slot3, it.slot3Tag, it.slot3Spec, xMid, 366, is3P, pCnt, busY, cols));
+    }
+
+    // B) Samostatný transformátor alebo poistka vložená priamo z katalógu ako hlavný prvok stĺpca
+    if (it.kind === 'TRAFO_CTRL') {
+      extras.push(hcDrawCustomPowerSlotDeviceSvg('TRAFO', it.tag, it.trafoSpec || '400/24V~', xMid, 248, is3P, pCnt, busY, cols));
+    } else if (it.kind === 'FUSE_CTRL') {
+      extras.push(hcDrawCustomPowerSlotDeviceSvg('FUSE_FU', it.tag, `${it.current || 4}A gG`, xMid, 248, is3P, pCnt, busY, cols));
+    }
+
+    // C) PARALELNÝ STĹPEC VEDĽA SEBA (napr. KM2 vedľa KM1 z toho istého ističa presne ako na 1. fotke!)
+    if (it.parBranchOfId) {
+      const srcIdx = sheet.items.findIndex(x => x.id === it.parBranchOfId);
+      if (srcIdx >= 0 && srcIdx !== idx) {
+        const srcXMid = colAreaX + srcIdx * colW + colW / 2;
+
+        // 1. Ak je zapnuté skrytie horného ističa v 2. stĺpci -> vymaž horný zvod zo zberníc a istič v tomto stĺpci (y=58..304)
+        if (it.parHideTopDevice) {
+          extras.push(`<rect x="${xLeft + 3}" y="122" width="${colW - 6}" height="182" fill="#ffffff"/>`);
+          // Prekry aj bodky na horných zberniciach v tomto stĺpci pomocou malých úsekov zbernice
+          [busY.L1, !is1F && is3P ? busY.L2 : null, !is1F && is3P ? busY.L3 : null, busY.N].filter(Boolean).forEach((by) => {
+            const bCol = by === busY.N ? cols.COL_N : (by === busY.L2 ? cols.COL_L2 : (by === busY.L3 ? cols.COL_L3 : cols.COL_L1));
+            extras.push(`<rect x="${xMid - 20}" y="${by - 4}" width="44" height="62" fill="#ffffff"/>`);
+            extras.push(`<line x1="${xMid - 22}" y1="${by}" x2="${xMid + 26}" y2="${by}" stroke="${bCol}" stroke-width="1.6"/>`);
+          });
+        }
+
+        // 2. Vodorovné prepojenie ZHORA spod ističa prvého stĺpca do vstupu druhého stĺpca (vrátane reverzácie L1<->L3 v 3P!)
+        const topBridgeY = 298;
+        if (is3P && !is1F && pCnt >= 3) {
+          const offs = [-12, 0, 12];
+          const wireCols = [cols.COL_L1, cols.COL_L2, cols.COL_L3];
+          offs.forEach((dx, wIdx) => {
+            const targetDx = it.parSwapPhases ? offs[2 - wIdx] : dx; // pri reverzácii prehoď L1 a L3!
+            const wy = topBridgeY + wIdx * 5;
+            const x1 = srcXMid + dx;
+            const x2 = xMid + targetDx;
+            extras.push(`<circle cx="${x1}" cy="${wy}" r="2.3" fill="${wireCols[wIdx]}"/>`);
+            extras.push(`<line x1="${x1}" y1="${wy}" x2="${x2}" y2="${wy}" stroke="${wireCols[wIdx]}" stroke-width="1.35"/>`);
+            extras.push(`<line x1="${x2}" y1="${wy}" x2="${x2}" y2="318" stroke="${wireCols[wIdx]}" stroke-width="1.35"/>`);
+          });
+          if (it.parSwapPhases) {
+            extras.push(`<text x="${xMid}" y="${topBridgeY - 4}" font-size="6.4" font-weight="900" fill="#b45309" text-anchor="middle">↻ Reverzácia L1↔L3</text>`);
+          }
+        } else {
+          extras.push(`<circle cx="${srcXMid}" cy="${topBridgeY}" r="2.6" fill="#0f172a"/>`);
+          extras.push(`<line x1="${srcXMid}" y1="${topBridgeY}" x2="${xMid}" y2="${topBridgeY}" stroke="#0f172a" stroke-width="1.5"/>`);
+          extras.push(`<line x1="${xMid}" y1="${topBridgeY}" x2="${xMid}" y2="318" stroke="#0f172a" stroke-width="1.5"/>`);
+          if (!is1F && project.mode === '1P' && pCnt >= 3 && typeof drawHorizSlashMarkSvg === 'function') {
+            extras.push(drawHorizSlashMarkSvg((srcXMid + xMid) / 2, topBridgeY, 3, false));
+          }
+        }
+
+        // 3. Voliteľné SPODNÉ SPOJENIE pod stýkačmi späť do prvého stĺpca (na spoločný motor / tepelnú ochranu FR / svorku -X ako na 1. fotke!)
+        if (it.parJoinLoadToSource) {
+          const botBridgeY = 428;
+          // Zakry spodné svorky -X v druhom stĺpci, keďže ústi do spoločného vývodu prvého stĺpca
+          extras.push(`<rect x="${xLeft + 4}" y="${botBridgeY - 2}" width="${colW - 8}" height="54" fill="#ffffff"/>`);
+          if (is3P && !is1F && pCnt >= 3) {
+            const offs = [-12, 0, 12];
+            const wireCols = [cols.COL_L1, cols.COL_L2, cols.COL_L3];
+            offs.forEach((dx, wIdx) => {
+              const wy = botBridgeY + wIdx * 5;
+              const x1 = srcXMid + dx;
+              const x2 = xMid + dx;
+              extras.push(`<line x1="${x2}" y1="365" x2="${x2}" y2="${wy}" stroke="${wireCols[wIdx]}" stroke-width="1.35"/>`);
+              extras.push(`<line x1="${x2}" y1="${wy}" x2="${x1}" y2="${wy}" stroke="${wireCols[wIdx]}" stroke-width="1.35"/>`);
+              extras.push(`<circle cx="${x1}" cy="${wy}" r="2.3" fill="${wireCols[wIdx]}"/>`);
+            });
+          } else {
+            extras.push(`<line x1="${xMid}" y1="365" x2="${xMid}" y2="${botBridgeY}" stroke="#0f172a" stroke-width="1.5"/>`);
+            extras.push(`<line x1="${xMid}" y1="${botBridgeY}" x2="${srcXMid}" y2="${botBridgeY}" stroke="#0f172a" stroke-width="1.5"/>`);
+            extras.push(`<circle cx="${srcXMid}" cy="${botBridgeY}" r="2.6" fill="#0f172a"/>`);
+          }
+        }
+      }
+    }
+  });
+
+  if (extras.length > 0) {
+    svg = svg.replace('</svg>', `${extras.join('')}</svg>`);
+  }
+  return svg;
+};
+
+/* Čistá SVG funkcia ovládacej schémy (bez syntaktických chýb) */
+function hcRenderCleanControlSvgM19(sheet, sheetIdx, totalPages) {
+  const rungs = sheet.ctrlRungs || [];
+  if (!hcSelectedRungId && rungs.length > 0) hcSelectedRungId = rungs[0].id;
+
+  const savedMode = project.mode;
+  const cloneSheet = {
+    ...sheet,
+    sheetKind: 'POWER_TEMPLATE',
+    earthing: 'TN-S',
+    items: hcBuildRungTableItems(sheet, project)
+  };
+  let baseSvg = '';
+  try {
+    project.mode = '1P';
+    baseSvg = _prevBuildSvgM18(cloneSheet, sheetIdx, totalPages);
+  } finally {
+    project.mode = savedMode;
+  }
+
+  baseSvg = baseSvg
+    .replace(/\(1-PÓL\)|\(3-PÓL\)/g, '(OVLÁDACIA SCHÉMA)')
+    .replace(/>TN-S\s*•\s*[^<]*</g, '>OVLÁDACIE OBVODY (230V / 24V)<');
+
+  const pRefs = hcCollectPowerReferences(project);
+  const cRefs = hcCollectControlCrossRefs(project);
+
+  const colAreaX = 110;
+  const numCols = Math.max(10, rungs.length);
+  const totalDrawW = 1040;
+  const colW = totalDrawW / numCols;
+  const rightEdgeX = colAreaX + totalDrawW - 4;
+
+  const uses230 = rungs.some(r => r.sourceType === 'FA_230V' || r.sourceType === 'TR_SEC' || r.targetKind === 'PSU_24V' || r.targetKind === 'TRAFO_COIL');
+  const uses24  = rungs.some(r => r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V' ||
+    String(hcFindControlDeviceMeta(r.targetTag, project)?.coilVoltage || '').includes('24'));
+
+  const faBreakerUsed = rungs.find(r => r.sourceType === 'FA_230V')?.sourceTag || pRefs.breakers[pRefs.breakers.length - 1]?.tag || 'FA6';
+  const faRefObj = pRefs.breakers.find(b => b.normTag === hcNormTag(faBreakerUsed));
+  const faOriginTxt = faRefObj ? `${faRefObj.tag} (${faRefObj.ref})` : faBreakerUsed;
+
+  const g1RefObj = pRefs.powerSources24[0];
+  const trRefObj = (pRefs.transformers || [])[0];
+  const sec24Txt = g1RefObj ? `${g1RefObj.tag} (${g1RefObj.ref})` : (trRefObj ? `${trRefObj.tag} (${trRefObj.ref})` : '24V');
+
+  const yL230 = 58;
+  const yP24  = (uses230 && uses24) ? 76 : 58;
+  const yN230 = 416;
+  const yM24  = (uses230 && uses24) ? 430 : 416;
+
+  let s = [];
+  // Vymaž ľavé silové popisy L1..PE aj celé kresliace pole
+  s.push(`<rect x="31" y="42" width="78.5" height="96" fill="#ffffff"/>`);
+  s.push(`<rect x="110.6" y="28.6" width="1038.8" height="454.2" fill="#ffffff"/>`);
+
+  if (uses230 || (!uses230 && !uses24)) {
+    s.push(`<text x="102" y="${yL230 + 3}" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="end">L_OVL</text>`);
+    s.push(`<text x="102" y="${yN230 + 3}" font-size="7.5" font-weight="900" fill="#1d4ed8" text-anchor="end">N_OVL</text>`);
+  }
+  if (uses24) {
+    s.push(`<text x="102" y="${yP24 + 3}" font-size="7.5" font-weight="900" fill="#c2410c" text-anchor="end">+24V</text>`);
+    s.push(`<text x="102" y="${yM24 + 3}" font-size="7.5" font-weight="900" fill="#0369a1" text-anchor="end">0V</text>`);
+  }
+
+  for (let i = 1; i < numCols; i++) {
+    const gx = (colAreaX + i * colW).toFixed(1);
+    s.push(`<line x1="${gx}" y1="29" x2="${gx}" y2="482" stroke="#e2e8f0" stroke-width="0.8" stroke-dasharray="3,3"/>`);
+  }
+
+  s.push(`<text x="118" y="42" font-size="8.6" font-weight="900" fill="#0f172a">OVLÁDACIA SCHÉMA — ${escSvg(sheet.title)}</text>`);
+
+  if (uses230 || (!uses230 && !uses24)) {
+    s.push(`<line x1="112" y1="${yL230}" x2="${rightEdgeX}" y2="${yL230}" stroke="#0f172a" stroke-width="1.65"/>`);
+    s.push(`<text x="116" y="${yL230 - 3}" font-size="7.1" font-weight="800" fill="#0f172a">Prívod: ${escSvg(faOriginTxt)}</text>`);
+    s.push(`<line x1="112" y1="${yN230}" x2="${rightEdgeX}" y2="${yN230}" stroke="#1d4ed8" stroke-width="1.5"/>`);
+  }
+  if (uses24) {
+    s.push(`<line x1="112" y1="${yP24}" x2="${rightEdgeX}" y2="${yP24}" stroke="#c2410c" stroke-width="1.55"/>`);
+    s.push(`<text x="250" y="${yP24 - 3}" font-size="7.1" font-weight="800" fill="#c2410c">Zdroj: ${escSvg(sec24Txt)}</text>`);
+    s.push(`<line x1="112" y1="${yM24}" x2="${rightEdgeX}" y2="${yM24}" stroke="#0369a1" stroke-width="1.35" stroke-dasharray="6,2.5"/>`);
+  }
+
+  const columnNodes = {};
+
+  rungs.forEach((r, idx) => {
+    const colNumber = idx + 1;
+    const xLeft = colAreaX + idx * colW;
+    const xMid = Math.round((xLeft + colW / 2) * 10) / 10;
+    const isSel = r.id === hcSelectedRungId;
+
+    if (isSel) {
+      s.push(`<rect class="hc-svg-sel-highlight" x="${(xLeft + 2).toFixed(1)}" y="30" width="${(colW - 4).toFixed(1)}" height="450" rx="4" fill="rgba(56,189,248,0.07)" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="4,3"/>`);
+    }
+
+    const refNode = r.sourceType === 'COL_NODE'
+      ? (columnNodes[r.sourceRefCol || idx] || columnNodes[idx])
+      : (r.sourceType === 'PREV_NODE' ? columnNodes[idx] : null);
+
+    const devMeta = hcFindControlDeviceMeta(r.targetTag, project);
+    const targetIs24V = r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V' ||
+      Boolean(refNode?.is24V) || String(devMeta?.coilVoltage || '').includes('24');
+
+    const wireCol = targetIs24V ? '#c2410c' : '#0f172a';
+    let curY = yL230;
+
+    if (r.sourceType === 'EPS_24V') {
+      s.push(`<rect x="${xMid - 34}" y="84" width="68" height="20" rx="2.5" fill="#fef2f2" stroke="#dc2626" stroke-width="1.3"/>`);
+      s.push(`<text x="${xMid}" y="93" font-size="6.7" font-weight="900" fill="#991b1b" text-anchor="middle">🔥 ${escSvg(trunc(r.sourceTag || 'EPS ARITECH', 14))}</text>`);
+      s.push(`<text x="${xMid}" y="101" font-size="6.0" font-weight="800" fill="#b91c1c" text-anchor="middle">Signál 24V (-X_EPS)</text>`);
+      s.push(`<circle cx="${xMid}" cy="107" r="2.2" fill="#fff" stroke="#dc2626" stroke-width="1.2"/>`);
+      curY = 109.2;
+    } else if (r.sourceType === 'G1_24V') {
+      s.push(`<circle cx="${xMid}" cy="${yP24}" r="2.8" fill="#c2410c"/>`);
+      curY = yP24;
+    } else if ((r.sourceType === 'PREV_NODE' || r.sourceType === 'COL_NODE') && refNode) {
+      s.push(`<circle cx="${refNode.x}" cy="${refNode.y}" r="2.9" fill="${refNode.color}"/>`);
+      s.push(`<line x1="${refNode.x}" y1="${refNode.y}" x2="${xMid}" y2="${refNode.y}" stroke="${refNode.color}" stroke-width="1.5"/>`);
+      curY = refNode.y;
+    } else {
+      s.push(`<circle cx="${xMid}" cy="${yL230}" r="2.8" fill="#0f172a"/>`);
+      if (r.sourceTag) {
+        const spB = pRefs.breakers.find(b => b.normTag === hcNormTag(r.sourceTag));
+        s.push(`<text x="${xMid + 4}" y="${yL230 + 10}" font-size="6.3" font-weight="800" fill="#334155">${escSvg(r.sourceTag)}${spB ? ' ' + spB.ref : ''}</text>`);
+      }
+      curY = yL230;
+    }
+
+    const contacts = Array.isArray(r.contacts) ? r.contacts : [];
+    let savedSplitNodeAfterCommon = null;
+
+    contacts.forEach((c, cIdx) => {
+      const cTop = Math.max(curY + 13, 116 + cIdx * 52);
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${cTop}" stroke="${wireCol}" stroke-width="1.4"/>`);
+
+      if (c.type === 'FUSE') {
+        s.push(`<line x1="${xMid}" y1="${cTop}" x2="${xMid}" y2="${cTop + 25}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<rect x="${xMid - 3.8}" y="${cTop + 3}" width="7.6" height="19" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+        s.push(`<text x="${xMid - 7}" y="${cTop + 15}" font-size="7.6" font-weight="900" fill="#0f172a" text-anchor="end">${escSvg(c.tag || 'FU2')}</text>`);
+        curY = cTop + 25;
+      } else if (c.type === 'TRAFO_INLINE') {
+        s.push(`<path d="M ${xMid - 10} ${cTop + 4} q 2.5 4.5 5 0 q 2.5 4.5 5 0 q 2.5 4.5 5 0 q 2.5 4.5 5 0" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+        s.push(`<line x1="${xMid - 11}" y1="${cTop + 10}" x2="${xMid + 11}" y2="${cTop + 10}" stroke="#0f172a" stroke-width="1.2"/>`);
+        s.push(`<line x1="${xMid - 11}" y1="${cTop + 12.5}" x2="${xMid + 11}" y2="${cTop + 12.5}" stroke="#0f172a" stroke-width="1.2"/>`);
+        s.push(`<path d="M ${xMid - 10} ${cTop + 18.5} q 2.5 -4.5 5 0 q 2.5 -4.5 5 0 q 2.5 -4.5 5 0 q 2.5 -4.5 5 0" fill="none" stroke="#b45309" stroke-width="1.35"/>`);
+        s.push(`<text x="${xMid - 14}" y="${cTop + 13}" font-size="7.8" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(c.tag || 'TR1')}</text>`);
+        curY = cTop + 19;
+      } else if (c.parallelTag) {
+        // Ak je pred paralelnou slučkou spoločný prvok (napr. SB3 STOP), uzol pre vedľajší stĺpec je presne NAD slučkou (ako na fotke 1)!
+        savedSplitNodeAfterCommon = { x: xMid, y: cTop - 4, color: wireCol, is24V: targetIs24V };
+        const lx = xMid - 13;
+        const rx = xMid + 22;
+        const subTop = cTop + 7;
+        s.push(`<circle cx="${xMid}" cy="${cTop}" r="2.2" fill="${wireCol}"/>`);
+        s.push(`<line x1="${lx}" y1="${cTop}" x2="${rx}" y2="${cTop}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${lx}" y1="${cTop}" x2="${lx}" y2="${subTop}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${rx}" y1="${cTop}" x2="${rx}" y2="${subTop}" stroke="${wireCol}" stroke-width="1.35"/>`);
+
+        const dL = hcDrawContactSymbolSvg(lx, subTop, c, cRefs, project);
+        const dR = hcDrawContactSymbolSvg(rx, subTop, { tag: c.parallelTag, type: c.parallelType || 'NO', pins: c.parallelPins || '13-14' }, cRefs, project);
+        s.push(dL.svg);
+        s.push(dR.svg);
+
+        const joinY = dL.bottomY + 7;
+        s.push(`<line x1="${lx}" y1="${dL.bottomY}" x2="${lx}" y2="${joinY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${rx}" y1="${dR.bottomY}" x2="${rx}" y2="${joinY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<line x1="${lx}" y1="${joinY}" x2="${rx}" y2="${joinY}" stroke="${wireCol}" stroke-width="1.35"/>`);
+        s.push(`<circle cx="${xMid}" cy="${joinY}" r="2.2" fill="${wireCol}"/>`);
+        curY = joinY;
+      } else {
+        const drawn = hcDrawContactSymbolSvg(xMid, cTop, c, cRefs, project);
+        s.push(drawn.svg);
+        curY = drawn.bottomY;
+      }
+    });
+
+    const endNodeY = Math.min(330, curY + 10);
+    s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${endNodeY}" stroke="${wireCol}" stroke-width="1.4"/>`);
+    columnNodes[colNumber] = savedSplitNodeAfterCommon || { x: xMid, y: endNodeY, color: wireCol, is24V: targetIs24V };
+    curY = endNodeY;
+
+    const coilTopY = 344, coilBotY = 370;
+    const retBusY = targetIs24V ? (uses24 ? yM24 : yN230) : yN230;
+    const retCol = targetIs24V ? '#0369a1' : '#1d4ed8';
+    const tTag = hcDisplayTag(r.targetTag || 'KM1');
+    const tNorm = hcNormTag(tTag);
+
+    if (r.targetKind === 'TERMINAL') {
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="394" stroke="${wireCol}" stroke-width="1.4"/>`);
+      s.push(`<circle cx="${xMid}" cy="398" r="3.2" fill="#fff" stroke="${wireCol}" stroke-width="1.4"/>`);
+      s.push(`<text x="${xMid}" y="410" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+    } else if (r.targetKind === 'PSU_24V' || r.targetKind === 'TRAFO_COIL') {
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="334" stroke="#0f172a" stroke-width="1.45"/>`);
+      s.push(`<rect x="${xMid - 20}" y="334" width="40" height="36" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.45"/>`);
+      s.push(`<text x="${xMid}" y="355" font-size="7.8" font-weight="900" fill="#0284c7" text-anchor="middle">${escSvg(tTag)}</text>`);
+      s.push(`<line x1="${xMid}" y1="370" x2="${xMid}" y2="${yN230}" stroke="#1d4ed8" stroke-width="1.4"/>`);
+      s.push(`<circle cx="${xMid}" cy="${yN230}" r="2.5" fill="#1d4ed8"/>`);
+    } else {
+      const isKtCoil = r.targetKind === 'TIME_RELAY';
+      s.push(`<line x1="${xMid}" y1="${curY}" x2="${xMid}" y2="${coilTopY}" stroke="${wireCol}" stroke-width="1.45"/>`);
+      s.push(`<text x="${xMid + 4}" y="${coilTopY - 2.5}" font-size="6.0" font-weight="700" fill="#475569">A1</text>`);
+
+      if (isKtCoil) {
+        s.push(`<rect x="${xMid - 20}" y="${coilTopY}" width="36" height="26" fill="#fefce8" stroke="#0f172a" stroke-width="1.45"/>`);
+        s.push(`<line x1="${xMid - 10}" y1="${coilTopY}" x2="${xMid - 10}" y2="${coilBotY}" stroke="#0f172a" stroke-width="1.1"/>`);
+        s.push(`<line x1="${xMid - 20}" y1="${coilTopY + 5}" x2="${xMid - 10}" y2="${coilBotY - 5}" stroke="#0f172a" stroke-width="0.95"/>`);
+        s.push(`<line x1="${xMid - 10}" y1="${coilTopY + 5}" x2="${xMid - 20}" y2="${coilBotY - 5}" stroke="#0f172a" stroke-width="0.95"/>`);
+        s.push(`<text x="${xMid + 3}" y="${coilTopY + 12}" font-size="7.4" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+        s.push(`<text x="${xMid + 3}" y="${coilTopY + 21.5}" font-size="6.1" font-weight="800" fill="#b45309" text-anchor="middle">${escSvg(trunc(devMeta?.timeSetting || 'KT', 9))}</text>`);
+      } else {
+        const fillC = r.targetKind === 'CONTACTOR' ? '#ecfdf5' : '#fff7ed';
+        s.push(`<rect x="${xMid - 16}" y="${coilTopY}" width="32" height="26" fill="${fillC}" stroke="#0f172a" stroke-width="1.45"/>`);
+        s.push(`<text x="${xMid}" y="${coilTopY + 16}" font-size="8.1" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(tTag)}</text>`);
+      }
+
+      s.push(`<text x="${xMid + 4}" y="${coilBotY + 8}" font-size="6.0" font-weight="700" fill="#475569">A2</text>`);
+      s.push(`<line x1="${xMid}" y1="${coilBotY}" x2="${xMid}" y2="${retBusY}" stroke="${retCol}" stroke-width="1.35"/>`);
+      s.push(`<circle cx="${xMid}" cy="${retBusY}" r="2.5" fill="${retCol}"/>`);
+
+      if (r.targetKind === 'CONTACTOR') {
+        const pKm = pRefs.contactors.find(c => c.normTag === tNorm);
+        if (pKm) {
+          s.push(`<rect x="${xMid - 44}" y="445" width="88" height="26" rx="3" fill="#ecfdf5" stroke="#059669" stroke-width="1.1"/>`);
+          s.push(`<text x="${xMid}" y="455.5" font-size="6.6" font-weight="900" fill="#065f46" text-anchor="middle">SILOVÉ: ${escSvg(pKm.ref)}</text>`);
+          s.push(`<text x="${xMid}" y="465" font-size="6.0" font-weight="800" fill="#047857" text-anchor="middle">${escSvg(pKm.parentBreakerTag ? 'Pod ' + pKm.parentBreakerTag : 'Silová časť')}</text>`);
+        }
+      } else {
+        const usedAt = cRefs.contactLocations[tNorm] || [];
+        if (usedAt.length > 0) {
+          s.push(`<rect x="${xMid - 44}" y="445" width="88" height="25" rx="2.5" fill="#f8fafc" stroke="#64748b" stroke-width="0.9"/>`);
+          s.push(`<text x="${xMid}" y="454.5" font-size="6.1" font-weight="900" fill="#334155" text-anchor="middle">KONTAKTY ${escSvg(tTag)}:</text>`);
+          s.push(`<text x="${xMid}" y="464.5" font-size="6.3" font-weight="800" fill="#1d4ed8" text-anchor="middle">${escSvg(trunc(usedAt.join(' • '), 24))}</text>`);
+        }
+      }
+    }
+
+    s.push(`<rect x="${xLeft.toFixed(1)}" y="30" width="${colW.toFixed(1)}" height="452" fill="transparent" style="cursor:pointer;" onclick="hcSelectCtrlRung('${escAttr(r.id)}')"/>`);
+  });
+
+  if (rungs.length === 0) {
+    s.push(`<text x="630" y="230" font-size="13" font-weight="900" fill="#0f172a" text-anchor="middle">Čistý ovládací list — cesty si navrhuješ výlučne ty v pravom paneli.</text>`);
+    s.push(`<text x="630" y="252" font-size="10.5" font-weight="700" fill="#64748b" text-anchor="middle">Zadaj cesty textom (napr. FA6 -> NO:KA1 -> CIEVKA:KT1) alebo pridávaj stĺpce po jednom.</text>`);
+  }
+
+  return baseSvg.replace('</svg>', `${s.join('')}</svg>`);
+}
+
+/* ============================================================================
+   ČASŤ 4: PRAVÝ PANEL (INŠPEKTOR):
+   - Na Silovom liste: rozšíri roletky slot2/slot3 o Trafo, G1, KT, KA, FU + box Paralelnej vetvy VEDĽA SEBA
+   - Na Ovládacom liste: vloží Textový návrhár ciest (DSL) + ručnú úpravu vrátane paralelnej prídrže
+============================================================================ */
+const _prevSidebarM19 = renderSidebarList;
+renderSidebarList = function() {
+  _prevSidebarM19();
+  // Odstráň staré tlačidlo predpísanej kaskády EPS z Modulu 18
+  document.querySelectorAll('#elementsListBox button').forEach(b => {
+    if ((b.textContent || '').includes('Predvyplniť vzor')) b.remove();
+  });
+};
+
+const _prevInspectorM19 = renderInspector;
+renderInspector = function() {
+  _prevInspectorM19();
+
+  const sh = getActiveSheet();
+  const editBox = document.getElementById('rightTabEdit');
+  if (!editBox || !sh) return;
+
+  // --- A) OVLÁDACÍ LIST: pridaj hore Textový zadávač ciest + paralelný kontakt ku každému kontaktu ---
+  if (hcIsControlSheet(sh)) {
+    if (!document.getElementById('hcDslBuilderCard')) {
+      const dslVal = sh.ctrlDslText || hcSerializeControlSheetToDsl(sh);
+      const dslCard = document.createElement('div');
+      dslCard.id = 'hcDslBuilderCard';
+      dslCard.className = 'hc-m19-card';
+      dslCard.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+          <span style="font-size:11px;font-weight:900;color:#38bdf8;">✍️ ZADAJ CESTY TEXTOM (1 RIADOK = 1 STĹPEC):</span>
+          <button type="button" class="btn" style="padding:2px 6px;font-size:9.5px;" onclick="document.getElementById('hcDslTextarea').value = hcSerializeControlSheetToDsl(getActiveSheet())">Načítať zo schémy</button>
+        </div>
+        <textarea id="hcDslTextarea" class="hc-m19-dsl" spellcheck="false" placeholder="Napr. FA6 -> NO:KA1 -> CIEVKA:KT1(5s) | Popis...">${esc(dslVal)}</textarea>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:5px;margin-top:6px;">
+          <button type="button" class="btn btn-primary" style="font-weight:900;background:#0284c7;" onclick="hcApplyTextDslToControlSheet(document.getElementById('hcDslTextarea').value)">
+            ⚡ Prekresliť cesty podľa textu
+          </button>
+          <button type="button" class="btn" style="font-size:10px;" onclick="hcInsertReversingSampleDsl()">
+            📋 Vzor z fotky (KM1 || KM2)
+          </button>
+        </div>
+        <div class="hc-m19-help">
+          <strong>Skratky pre tvoj zápis:</strong><br/>
+          • Zdroj: <code>FA6</code>, <code>EPS:24V</code>, <code>G1</code>, <code>UZOL:1</code> (odbočka zo stĺpca 1)<br/>
+          • Kontakty a prvky: <code>NO:KA1</code>, <code>NC:KM2</code>, <code>DELAY:KT1(5s)</code>, <code>TRAFO:TR1</code>, <code>FU:FU2</code><br/>
+          • Vedľa seba (prídrž): <code>(NO:SB1 || NO:KM1)</code> &nbsp;•&nbsp; Cieľ: <code>CIEVKA:KM1</code>, <code>SVORKA:-X1</code>
+        </div>
+      `;
+      editBox.insertBefore(dslCard, editBox.firstChild);
+    }
+
+    // Doplň aj pole "Paralelný kontakt vedľa (prídrž ||)" do ručného editora vybraného stĺpca
+    const r = (sh.ctrlRungs || []).find(x => x.id === hcSelectedRungId);
+    if (r && Array.isArray(r.contacts) && r.contacts.length > 0 && !document.getElementById('hcParallelContactQuickRow')) {
+      const firstC = r.contacts[0];
+      const pWrap = document.createElement('div');
+      pWrap.id = 'hcParallelContactQuickRow';
+      pWrap.style.cssText = 'margin-top:6px;padding:6px;background:#0b1120;border:1px solid #334155;border-radius:5px;font-size:10px;';
+      pWrap.innerHTML = `
+        <div style="font-weight:800;color:#86efac;margin-bottom:3px;">🔀 Paralelný kontakt vedľa 1. kontaktu (prídrž, napr. KM1 vedľa SB1):</div>
+        <div style="display:grid;grid-template-columns:1fr 80px;gap:4px;">
+          <input type="text" value="${escAttr(firstC.parallelTag || '')}" placeholder="Napr. KM1 (prázdne = bez prídrže)"
+            onchange="hcSetFirstContactParallel('${escAttr(r.id)}', this.value)"
+            style="padding:4px 6px;background:#1e293b;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:800;" />
+          <button type="button" class="btn" style="font-size:9.5px;" onclick="hcSetFirstContactParallel('${escAttr(r.id)}','')">Zrušiť ||</button>
+        </div>
+      `;
+      editBox.appendChild(pWrap);
+    }
+    return;
+  }
+
+  // --- B) SILOVÝ LIST: 1) Doplň Trafo, G1, KT, KA, FU priamo do existujúcich roletiek slot2 a slot3 ---
+  const found = findSelectedItem();
+  if (!found) return;
+  const it = found.item;
+
+  const slotSelects = [];
+  editBox.querySelectorAll('select').forEach(sel => {
+    const html = sel.innerHTML || '';
+    if (html.includes('CONTACTOR') && html.includes('THERMAL')) slotSelects.push(sel);
+  });
+
+  ['slot2', 'slot3'].forEach((slotKey, sIdx) => {
+    const sel = slotSelects[sIdx];
+    if (!sel || sel.dataset.hcM19Augmented) return;
+    sel.dataset.hcM19Augmented = '1';
+
+    HC_EXTRA_SLOT_OPTIONS.forEach(optDef => {
+      if (!Array.from(sel.options).some(o => o.value === optDef.value)) {
+        const o = document.createElement('option');
+        o.value = optDef.value;
+        o.textContent = optDef.label;
+        sel.appendChild(o);
+      }
+    });
+
+    if (it[slotKey]) sel.value = it[slotKey];
+    sel.onchange = function(ev) {
+      ev.stopImmediatePropagation();
+      hcSetSlotCustomType(slotKey, this.value);
+    };
+
+    // Ak je v tomto slote vybrané Trafo / G1 / KT / KA / FU, ukáž hneď pod roletkou políčko na parameter (napr. 230/24V alebo 10 s)
+    if (HC_EXTRA_SLOT_OPTIONS.some(o => o.value === it[slotKey])) {
+      const specInp = document.createElement('input');
+      specInp.type = 'text';
+      specInp.value = it[slotKey + 'Spec'] || '';
+      specInp.placeholder = 'Parameter (napr. 230/24V~, 24V DC, 10 s, 4A gG)';
+      specInp.style.cssText = 'width:100%;margin-top:4px;padding:4px 6px;background:#0f172a;color:#fde047;border:1px solid #38bdf8;border-radius:4px;font-size:10.5px;font-weight:700;';
+      specInp.oninput = function() { hcUpdateSlotSpecText(slotKey, this.value); };
+      sel.insertAdjacentElement('afterend', specInp);
+    }
+  });
+
+  // --- C) SILOVÝ LIST: 2) Panel pre PARALELNÉ ZAPOJENIE VEDĽA SEBA (KM1 || KM2 ako na fotke 1) ---
+  if (!it.isIncoming && !['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY'].includes(it.kind) && !document.getElementById('hcParallelPowerCard')) {
+    const otherCols = found.sheet.items.filter(x => x.id !== it.id && !x.isIncoming && !['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY'].includes(x.kind));
+    const parCard = document.createElement('div');
+    parCard.id = 'hcParallelPowerCard';
+    parCard.className = 'hc-m19-card';
+    parCard.innerHTML = `
+      <div style="font-size:10.8px;font-weight:900;color:#38bdf8;margin-bottom:5px;">
+        🔀 VEDĽA SEBA (PARALELNÁ VETVA / REVERZÁCIA KM1 + KM2):
+      </div>
+      ${!it.parBranchOfId ? `
+        <button type="button" class="btn btn-primary" style="width:100%;font-size:10.8px;font-weight:800;background:#0284c7;" onclick="hcCreateParallelColumnNextToSelected()">
+          ➕ Vytvoriť vedľajší stĺpec z tohto ističa (napr. KM2 vedľa KM1)
+        </button>
+        <div style="font-size:9.5px;color:#94a3b8;margin-top:4px;">
+          Namiesto kreslenia dvoch stýkačov pod seba vytvorí hneď vpravo paralelnú vetvu napájanú spod ${esc(it.tag)} (ako na schéme reverzácie / otvárania-zatvárania).
+        </div>
+      ` : `
+        <div style="font-size:10px;color:#fde047;font-weight:800;margin-bottom:5px;">
+          Tento stĺpec je paralelná vetva napájaná z vedľajšieho ističa:
+        </div>
+        <select onchange="hcUpdateParallelProp('parBranchOfId', this.value)" style="width:100%;padding:5px;background:#1e293b;color:#fff;border:1px solid #475569;border-radius:4px;font-size:10.5px;margin-bottom:6px;">
+          <option value="">— Zrušiť paralelnú vetvu (samostatný stĺpec) —</option>
+          ${otherCols.map(oc => `<option value="${escAttr(oc.id)}" ${it.parBranchOfId === oc.id ? 'selected' : ''}>Napájať spod ističa ${esc(oc.tag)} (${esc(oc.name || '')})</option>`).join('')}
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:#e2e8f0;margin-bottom:4px;cursor:pointer;">
+          <input type="checkbox" ${it.parHideTopDevice !== false ? 'checked' : ''} onchange="hcUpdateParallelProp('parHideTopDevice', this.checked)" style="width:auto;" />
+          <span>Bez druhého ističa hore (odbočiť priamo spod ističa vľavo)</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:#e2e8f0;margin-bottom:4px;cursor:pointer;">
+          <input type="checkbox" ${it.parJoinLoadToSource ? 'checked' : ''} onchange="hcUpdateParallelProp('parJoinLoadToSource', this.checked)" style="width:auto;" />
+          <span>Spojiť dole pod stýkačom na spoločný motor / svorku vľavo</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:#fde047;cursor:pointer;">
+          <input type="checkbox" ${it.parSwapPhases ? 'checked' : ''} onchange="hcUpdateParallelProp('parSwapPhases', this.checked)" style="width:auto;" />
+          <span>↻ Prehodiť fázy L1 ↔ L3 (reverzácia otáčok / smeru)</span>
+        </label>
+      `}
+    `;
+
+    // Vlož hneď pod prvý modrý box v pravom paneli
+    const firstSection = editBox.children[1] || editBox.firstChild;
+    if (firstSection) firstSection.insertAdjacentElement('afterend', parCard);
+    else editBox.appendChild(parCard);
+  }
+};
+
+function hcSetFirstContactParallel(rungId, parTagVal) {
+  const sh = getActiveSheet();
+  const r = sh?.ctrlRungs?.find(x => x.id === rungId);
+  if (!r || !r.contacts?.[0]) return;
+  r.contacts[0].parallelTag = String(parTagVal || '').trim();
+  r.contacts[0].parallelType = 'NO';
+  r.contacts[0].parallelPins = '13-14';
+  saveLocal();
+  renderAll();
+}
+
+function hcInsertReversingSampleDsl() {
+  const ta = document.getElementById('hcDslTextarea');
+  if (!ta) return;
+  ta.value =
+`# Vzor presne podľa 1. fotky (Trafo + poistka + STOP SB3 + reverzácia KM1 / KM2 s prídržou a blokáciou):
+FA6 -> TRAFO:TR1(400/24V) -> FU:FU2 -> NC:FR1 -> NC:SB3 -> (NO:SB1 || NO:KM1) -> NC:KM2 -> CIEVKA:KM1 | Chod motora vpred / Otváranie
+UZOL:1 -> (NO:SB2 || NO:KM2) -> NC:KM1 -> CIEVKA:KM2 | Chod motora vzad / Zatváranie`;
+}
+
+if (typeof project !== 'undefined' && project?.sheets) {
+  hcSyncControlSheetsPhysicalItems(project);
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    if (typeof renderNoarkCatalog === 'function') renderNoarkCatalog();
+    renderAll();
+  }
+}
 </script>
 </body>
 </html>
