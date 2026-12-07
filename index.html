@@ -14636,6 +14636,655 @@ renderInspector = function() {
 if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   renderAll();
 }
+/* ============================================================================
+   22. MODUL: STRIKTNÉ ODDELENIE 230V (L+N) A 24V (AC/DC) PRI TRAFE (-TR) A ZDROJI (G1)
+       + SKUTOČNÉ ROZLÍŠENIE 1-PÓL (jednopólovo s /2) VS 3-PÓL (plné 2-vodičové A1/A2 cesty)
+       + PREPÍNAČ REŽIMU NA KAŽDOM PRVKU (Primár L+N vs 400V • Cievka A1-A2 vs Kontakt v ceste)
+============================================================================ */
+(function initModule22GalvanicAndMultiWireEngine() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.2 (230V/24V galvanické oddelenie & 1P/3P cesty)';
+
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-m22-wire-mode {
+      display: flex;
+      gap: 4px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .hc-m22-chip {
+      flex: 1;
+      min-width: 110px;
+      padding: 4px 6px;
+      border-radius: 4px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 9.8px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+    }
+    .hc-m22-chip.active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    .hc-m22-chip.active-warn {
+      background: #b45309;
+      border-color: #f59e0b;
+      color: #ffffff;
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+/* Zmena režimu zapojenia konkrétneho podradeného prvku v stĺpci */
+window.hcSetPowerSlotWireRole = function(idx, roleVal) {
+  const found = findSelectedItem();
+  if (!found) return;
+  const it = found.item;
+  const arr = hcGetPowerChainArray(it);
+  if (!arr[idx]) return;
+  arr[idx].wireRole = roleVal;
+
+  if (arr[idx].type === 'TRAFO') {
+    if (roleVal === 'PRI_400_LL' && (!arr[idx].spec || arr[idx].spec.startsWith('230'))) {
+      arr[idx].spec = '400/24V~';
+    } else if (roleVal === 'PRI_230_LN' && String(arr[idx].spec || '').startsWith('400')) {
+      arr[idx].spec = '230/24V~';
+    }
+  }
+  it.chainSlots = arr;
+  hcSyncLegacySlotsFromChain(it);
+  saveLocal();
+  renderAll();
+};
+
+/* Pomocná detekcia, či stĺpec pod ističom prechádza cez zdroj/trafo alebo končí na cievke relé */
+function hcAnalyzeSlotDomains(allSlots) {
+  let hasGalvanicConverter = false;
+  let converterIdx = -1;
+  let converterSecType = ''; // '24V_AC' | '24V_DC'
+  allSlots.forEach((s, idx) => {
+    if (converterIdx < 0 && (s.type === 'TRAFO' || s.type === 'PSU_24V')) {
+      hasGalvanicConverter = true;
+      converterIdx = idx;
+      converterSecType = s.type === 'PSU_24V'
+        ? '24V_DC'
+        : (String(s.spec || '').includes('=') || String(s.spec || '').toUpperCase().includes('DC') ? '24V_DC' : '24V_AC');
+    }
+  });
+  return { hasGalvanicConverter, converterIdx, converterSecType };
+}
+
+/* ============================================================================
+   NOVÝ SILOVÝ & OVLÁDACÍ VYKRESĽOVAČ REŤAZCA (1..10 PRVKOV POD ISTIČOM):
+   - Nikdy nemieša 230V N so sekundárom 24V AC / 24V DC!
+   - Do primáru -TR1 (230V) a G1 (230V) vždy privádza modrý vodič N z príslušnej cesty (N alebo N(FI))!
+   - Jasne odlišuje 1-PÓL (jednopólová čiara + /2) a 3-PÓL (plné dvojvodičové zapojenie L+N -> +24V/0V -> A1/A2)!
+============================================================================ */
+(function installModule22ColumnDrawer() {
+  // Získaj čistý základný kreslič horného prístroja (pred obalom z Modulu 20)
+  // Keďže hcWrapMultiSlotColumnDrawer pri prázdnych slotoch volá priamo jadro M19, využijeme _m20HideSlots!
+  const prev1P = window.drawFeederColumn1P;
+  const prev3P = window.drawFeederColumn3P;
+
+  function resolveTapNYForColumn(it, myIdx, sheet, busY, rcdBusMap, earth) {
+    const splitIdx = typeof getSheetPenSplitIndex === 'function' ? getSheetPenSplitIndex(sheet) : -1;
+    const zoneEarth = (earth === 'TN-C-S' && splitIdx >= 0 && myIdx < splitIdx) ? 'TN-C' : earth;
+    if (zoneEarth === 'TN-C' || zoneEarth === 'IT') return { zoneEarth, tapNY: null };
+
+    const root = typeof getChainRootItem === 'function' ? getChainRootItem(it, sheet) : it;
+    const rcd2p = it._rcd2pParent || root?._rcd2pParent ||
+      ((it.parentRcdId || root?.parentRcdId)
+        ? sheet.items.find(x => (x.id === it.parentRcdId || x.id === root?.parentRcdId) && (x.kind === 'RCD_2P_RENDER' || (x.kind === 'RCD' && countPolesNum(x.poles) <= 2)))
+        : null);
+    if (rcd2p) {
+      return { zoneEarth, tapNY: rcd2p.hasN !== false ? 244 : null };
+    }
+    const rcd4Id = (!it.parentFeederId && it.parentRcdId) ? it.parentRcdId : root?.parentRcdId;
+    if (rcd4Id && rcdBusMap?.[rcd4Id]) {
+      return { zoneEarth, tapNY: rcdBusMap[rcd4Id].subBusY.N };
+    }
+    return { zoneEarth, tapNY: busY.N };
+  }
+
+  function renderCleanDomainAwareColumn(origFn, is3PMode, it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+    const allSlots = hcGetPowerChainArray(it).filter(s => s && s.type);
+    if (allSlots.length === 0 || ['RCD', 'RCD_2P_RENDER', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'FUSE_GPV'].includes(it.kind)) {
+      return origFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+    }
+
+    const dom = hcAnalyzeSlotDomains(allSlots);
+    const lastSlot = allSlots[allSlots.length - 1];
+    const lastRole = lastSlot.wireRole || (['TIME_RELAY', 'AUX_RELAY', 'COIL_KM'].includes(lastSlot.type) ? 'COIL_END' : 'PASS');
+
+    // Ak posledný prvok je cievka relé (KA2, KT5, KM) v režime COIL_END a používateľ si ručne nevynútil KEEP svorky, cesta končí na cievke!
+    const endsInsideBoardOnCoil = (lastSlot.type === 'CTRL_FEED') ||
+      (['TIME_RELAY', 'AUX_RELAY', 'COIL_KM'].includes(lastSlot.type) && lastRole !== 'CONTACT_PASS' && it.bottomMode !== 'KEEP');
+
+    const showBot = endsInsideBoardOnCoil ? false : window.hasBottomTerminalOutput(it, sheet);
+    const hideBot = !showBot;
+
+    const fullLay = layoutMemo[it.id] || window.computeColumnVerticalLayout(it, sheet, rcdBusMap, layoutMemo);
+
+    // 1. Vykresli IBA horný hlavný prístroj stĺpca (napr. istič FA 5 / FA 6) bez podradených prvkov a bez spodných svoriek
+    const savedS2 = it.slot2, savedS3 = it.slot3, savedRS2 = it._realSlot2, savedRS3 = it._realSlot3, savedChain = it.chainSlots;
+    const savedBotMode = it.bottomMode;
+    it.slot2 = ''; it.slot3 = '';
+    delete it._realSlot2; delete it._realSlot3;
+    it.chainSlots = [];
+    it._m20HideSlots = true;
+
+    let baseColSvg = '';
+    try {
+      it.bottomMode = 'HIDE';
+      baseColSvg = origFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, { ...layoutMemo, [it.id]: fullLay }, cols, is1F, earth);
+    } finally {
+      delete it._m20HideSlots;
+      it.bottomMode = savedBotMode;
+      it.slot2 = savedS2; it.slot3 = savedS3;
+      if (savedRS2 !== undefined) it._realSlot2 = savedRS2;
+      if (savedRS3 !== undefined) it._realSlot3 = savedRS3;
+      it.chainSlots = savedChain;
+    }
+
+    // 2. Geometria vodičov stĺpca (zhodná s Modulom 19, aby uzly FI a RCBO sedeli na 0.1 px presne!)
+    const { zoneEarth, tapNY } = resolveTapNYForColumn(it, myIdx, sheet, busY, rcdBusMap, earth);
+    const phasePoles = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? [...it.phases] : ['L1', 'L2', 'L3']);
+    const phaseCnt = is1F ? 1 : phasePoles.length;
+    const hasNWire = tapNY !== null && Boolean(it.hasN) &&
+      !['MPCB', 'THERMAL_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind) &&
+      !(it.tapAfterBreakerOnly && hideBot && !dom.hasGalvanicConverter);
+
+    const spacing = 12;
+    const mainCount3P = phasePoles.length + (hasNWire ? 1 : 0);
+    const startX3P = Math.round((xMid - ((mainCount3P - 1) * spacing) / 2) * 10) / 10;
+    const phaseXs3P = phasePoles.map((_, i) => startX3P + i * spacing);
+    const nx3P = hasNWire ? (startX3P + phasePoles.length * spacing) : null;
+    const pex3P = (nx3P || phaseXs3P[phaseXs3P.length - 1]) + 11;
+
+    const lx1P = xMid - 6;
+    const nx1P = lx1P + 14;
+    const pex1P = lx1P + 25;
+
+    const topDevSwitchedN3P = is3PMode && hasNWire && (
+      it.kind === 'RCBO' ||
+      ((it.kind === 'MCB' || it.kind === 'MAIN_SW' || it.kind === 'CHANGEOVER_102') &&
+        (String(it.poles || '').includes('N') || String(it.poles || '').startsWith('2P') || String(it.poles || '').startsWith('4P')))
+    );
+    const topDevSwitchedN1P = !is3PMode && hasNWire && it.kind === 'RCBO';
+
+    const nOriginY = (is3PMode ? topDevSwitchedN3P : topDevSwitchedN1P) ? fullLay.afterSlot1Y : tapNY;
+    let nHeaderTapped = Boolean(is3PMode ? topDevSwitchedN3P : topDevSwitchedN1P);
+
+    const h1 = fullLay.afterSlot1Y - fullLay.devTopY;
+    const hasPar = sheet.items.some(ch => ch.parentFeederId === it.id && (ch.tapAfterBreakerOnly || ch.kind === 'MOTOR_REV_SLAVE' || ch.kind === 'MOTOR_YD_DELTA'));
+
+    // Dynamický výpočet výšok slotov (v 3-PÓL dáme trafu a zdroju o kúsok viac miesta na čitateľné primárne/sekundárne svorky)
+    const firstGapRaw = hasPar ? 24 : 14;
+    const stepGapRaw = allSlots.length >= 6 ? 8 : (allSlots.length >= 4 ? 11 : 15);
+    const slotBaseH = (t) => {
+      if (t === 'TRAFO' || t === 'PSU_24V') return 32;
+      if (t === 'THERMAL') return 18;
+      if (t === 'SWITCH') return 22;
+      return 26;
+    };
+    let rawTotalH = firstGapRaw + slotBaseH(allSlots[0].type);
+    for (let i = 1; i < allSlots.length; i++) rawTotalH += stepGapRaw + slotBaseH(allSlots[i].type);
+    const maxAvailH = Math.max(95, (hideBot ? 452 : 428) - fullLay.afterSlot1Y);
+    const scaleY = rawTotalH > maxAvailH ? Math.max(0.48, maxAvailH / rawTotalH) : 1;
+
+    const pColOf = (p) => p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
+    let extra = '';
+    let curY = fullLay.afterSlot1Y;
+
+    // Stav aktuálnej napäťovej sústavy počas prechodu stĺpcom zhora nadol:
+    // Pred trafom/zdrojom = 'MAINS_230_400' (používa fázy L a modrý N z FI/hlavnej N)
+    // Pod trafom -TR1     = 'SEC_24VAC'     (ODDELENÉ sekundárne vinutie 24V~ — NIKDY sa nespája s 230V N!)
+    // Pod zdrojom G1      = 'SEC_24VDC'     (ODDELENÉ sekundárne napätie +24V a 0V — NIKDY sa nespája s 230V N!)
+    let activeDomain = 'MAINS_230_400';
+    const secLCol = '#c2410c';   // Oranžovo-hnedá pre +24V / 24V~ (L_sec)
+    const secRetCol = '#0369a1'; // Tyrkysovo-modrá (prerušovaná pre 0V DC / plná pre 24V~ návrat) — odlíšená od 230V N!
+
+    // V 3-PÓL režime pre sekundárnu 2-vodičovú cestu používame dvojicu vodičov (ľavý = +24V / 24V_1, pravý = 0V / 24V_2)
+    const secLeftX3P  = Math.round((xMid - 8) * 10) / 10;
+    const secRightX3P = Math.round((xMid + 8) * 10) / 10;
+    let secReturnLastY3P = null; // Kam je aktuálne dotiahnutý pravý sekundárny vodič (0V / 24V_2) v 3-PÓL
+    let mainsNCurrentY = nOriginY; // Kam je aktuálne dotiahnutý modrý 230V N vodič (pred trafom!)
+
+    const ensureMainsNTappedTo = (targetY) => {
+      if (!hasNWire || tapNY === null) return null;
+      const nx = is3PMode ? nx3P : nx1P;
+      if (!nHeaderTapped) {
+        extra += `<circle cx="${nx}" cy="${tapNY}" r="${is3PMode ? '2.8' : '3.0'}" fill="${cols.COL_N}"/>`;
+        nHeaderTapped = true;
+      }
+      if (targetY > mainsNCurrentY) {
+        extra += `<line x1="${nx}" y1="${mainsNCurrentY}" x2="${nx}" y2="${targetY}" stroke="${cols.COL_N}" stroke-width="1.4"/>`;
+        mainsNCurrentY = targetY;
+      }
+      return nx;
+    };
+
+    let stoppedChain = false;
+
+    allSlots.forEach((sObj, idx) => {
+      if (stoppedChain) return;
+      const bType = sObj.type;
+      const bTag = hcDisplayTag(sObj.tag || '-KM1');
+      const spec = String(sObj.spec || '').trim();
+      const role = sObj.wireRole || '';
+      const gap = (idx === 0 ? firstGapRaw : stepGapRaw) * scaleY;
+      const unitH = slotBaseH(bType) * scaleY;
+      const topY = curY + gap;
+      const botY = topY + unitH;
+      const isLast = (idx === allSlots.length - 1);
+
+      // ======================================================================
+      // A) OVLÁDACÍ TRANSFORMÁTOR (-TR1): PRIMÁR 230V (L+N) / 400V (L1+L2) -> GALVANICKÉ ODDELENIE -> SEKUNDÁR 24V~
+      // ======================================================================
+      if (bType === 'TRAFO') {
+        const isPri400 = role === 'PRI_400_LL' || spec.startsWith('400') || (!hasNWire && phasePoles.length >= 2);
+        const midY = topY + unitH * 0.5;
+
+        if (is3PMode) {
+          // --- 3-PÓL SCHÉMA TRAFA: DVOJVODIČOVÝ PRIMÁR (L + modrý N, alebo L1 + L2) A DVOJVODIČOVÝ SEKUNDÁR (24V~) ---
+          const pLeftX = secLeftX3P;
+          const pRightX = secRightX3P;
+          const p1Col = pColOf(phasePoles[0]);
+
+          // Ľavý primárny prívod (Fáza L z ističa FA 5)
+          extra += `<line x1="${phaseXs3P[0]}" y1="${curY}" x2="${phaseXs3P[0]}" y2="${topY - 4}" stroke="${p1Col}" stroke-width="1.35"/>`;
+          if (Math.abs(phaseXs3P[0] - pLeftX) > 0.4) {
+            extra += `<line x1="${phaseXs3P[0]}" y1="${topY - 4}" x2="${pLeftX}" y2="${topY - 4}" stroke="${p1Col}" stroke-width="1.35"/>`;
+          }
+          extra += `<line x1="${pLeftX}" y1="${topY - 4}" x2="${pLeftX}" y2="${midY - 5}" stroke="${p1Col}" stroke-width="1.35"/>`;
+
+          // Pravý primárny prívod: buď MODRÝ VODIČ N(FI2) (pri 230V trafe), alebo 2. fáza L2 (pri 400V trafe) — A TU 230V N KONČÍ!
+          if (isPri400 && phaseXs3P.length >= 2) {
+            const p2Col = pColOf(phasePoles[1]);
+            extra += `<line x1="${phaseXs3P[1]}" y1="${curY}" x2="${phaseXs3P[1]}" y2="${topY - 2}" stroke="${p2Col}" stroke-width="1.35"/>`;
+            extra += `<line x1="${phaseXs3P[1]}" y1="${topY - 2}" x2="${pRightX}" y2="${topY - 2}" stroke="${p2Col}" stroke-width="1.35"/>`;
+            extra += `<line x1="${pRightX}" y1="${topY - 2}" x2="${pRightX}" y2="${midY - 5}" stroke="${p2Col}" stroke-width="1.35"/>`;
+          } else if (hasNWire) {
+            const nx = ensureMainsNTappedTo(topY - 3);
+            if (Math.abs(nx - pRightX) > 0.4) {
+              extra += `<line x1="${nx}" y1="${topY - 3}" x2="${pRightX}" y2="${topY - 3}" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
+            }
+            extra += `<line x1="${pRightX}" y1="${topY - 3}" x2="${pRightX}" y2="${midY - 5}" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
+          }
+
+          // Primárne vinutie + železné jadro (2 rovnobežné čiary = galvanické oddelenie!) + sekundárne vinutie
+          const wL = pLeftX - 2, wR = pRightX + 2;
+          const stepW = (wR - wL) / 4;
+          extra += `<circle cx="${pLeftX}" cy="${midY - 5}" r="1.5" fill="#0f172a"/>`;
+          extra += `<circle cx="${pRightX}" cy="${midY - 5}" r="1.5" fill="${isPri400 ? '#0f172a' : cols.COL_N}"/>`;
+          extra += `<path d="M ${wL} ${midY - 5} q ${stepW/2} 4.5 ${stepW} 0 q ${stepW/2} 4.5 ${stepW} 0 q ${stepW/2} 4.5 ${stepW} 0 q ${stepW/2} 4.5 ${stepW} 0" fill="none" stroke="#0f172a" stroke-width="1.4"/>`;
+          extra += `<line x1="${wL - 2}" y1="${midY - 0.6}" x2="${wR + 2}" y2="${midY - 0.6}" stroke="#0f172a" stroke-width="1.25"/>`;
+          extra += `<line x1="${wL - 2}" y1="${midY + 1.8}" x2="${wR + 2}" y2="${midY + 1.8}" stroke="#0f172a" stroke-width="1.25"/>`;
+          extra += `<path d="M ${wL} ${midY + 6.5} q ${stepW/2} -4.5 ${stepW} 0 q ${stepW/2} -4.5 ${stepW} 0 q ${stepW/2} -4.5 ${stepW} 0 q ${stepW/2} -4.5 ${stepW} 0" fill="none" stroke="${secLCol}" stroke-width="1.4"/>`;
+          extra += `<circle cx="${pLeftX}" cy="${midY + 6.5}" r="1.5" fill="${secLCol}"/>`;
+          extra += `<circle cx="${pRightX}" cy="${midY + 6.5}" r="1.5" fill="${secRetCol}"/>`;
+
+          if (!(isLast && hideBot)) {
+            extra += `<line x1="${pLeftX}" y1="${midY + 6.5}" x2="${pLeftX}" y2="${botY}" stroke="${secLCol}" stroke-width="1.35"/>`;
+            extra += `<line x1="${pRightX}" y1="${midY + 6.5}" x2="${pRightX}" y2="${botY}" stroke="${secRetCol}" stroke-width="1.35"/>`;
+            secReturnLastY3P = botY;
+          }
+
+          extra += `<text x="${wL - 5}" y="${midY - 1}" font-size="7.6" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(bTag)}</text>`;
+          extra += `<text x="${wL - 5}" y="${midY + 8}" font-size="6.0" font-weight="800" fill="#475569" text-anchor="end">${escSvg(spec || (isPri400 ? '400/24V~' : '230/24V~'))}</text>`;
+          extra += `<text x="${wR + 3}" y="${midY - 5}" font-size="5.3" font-weight="800" fill="#334155">${isPri400 ? '400V' : '230V'}</text>`;
+          extra += `<text x="${wR + 3}" y="${midY + 9}" font-size="5.5" font-weight="900" fill="${secLCol}">24V~</text>`;
+        } else {
+          // --- 1-PÓL SCHÉMA TRAFA: FÁZA L + VSTUP MODRÉHO N DO PRIMÁRU (N TU KONČÍ!), DOLE 1-PÓLOVÁ 24V CESTA S "/2" ---
+          extra += `<line x1="${lx1P}" y1="${curY}" x2="${lx1P}" y2="${midY - 4.5}" stroke="${cols.COL_L1}" stroke-width="1.45"/>`;
+          if (!isPri400 && hasNWire) {
+            const nx = ensureMainsNTappedTo(midY - 4.5);
+            extra += `<line x1="${nx}" y1="${midY - 4.5}" x2="${lx1P + 8}" y2="${midY - 4.5}" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
+            extra += `<circle cx="${lx1P + 8}" cy="${midY - 4.5}" r="1.5" fill="${cols.COL_N}"/>`;
+          }
+          extra += `<path d="M ${lx1P - 8} ${midY - 4.5} q 2 3.8 4 0 q 2 3.8 4 0 q 2 3.8 4 0 q 2 3.8 4 0" fill="none" stroke="#0f172a" stroke-width="1.4"/>`;
+          extra += `<line x1="${lx1P - 9.5}" y1="${midY - 0.5}" x2="${lx1P + 9.5}" y2="${midY - 0.5}" stroke="#0f172a" stroke-width="1.2"/>`;
+          extra += `<line x1="${lx1P - 9.5}" y1="${midY + 2}" x2="${lx1P + 9.5}" y2="${midY + 2}" stroke="#0f172a" stroke-width="1.2"/>`;
+          extra += `<path d="M ${lx1P - 8} ${midY + 6.5} q 2 -3.8 4 0 q 2 -3.8 4 0 q 2 -3.8 4 0 q 2 -3.8 4 0" fill="none" stroke="${secLCol}" stroke-width="1.4"/>`;
+
+          if (!(isLast && hideBot)) {
+            extra += `<line x1="${lx1P}" y1="${midY + 6.5}" x2="${lx1P}" y2="${botY + 4}" stroke="${secLCol}" stroke-width="1.45"/>`;
+            // Normová šikmá značka /2 na sekundárnej 1-pólovej ceste (2 vodiče 24V)
+            extra += `<line x1="${lx1P - 3.5}" y1="${botY + 3}" x2="${lx1P + 3.5}" y2="${botY - 2}" stroke="${secLCol}" stroke-width="1.15"/>`;
+            extra += `<text x="${lx1P + 5}" y="${botY + 3.5}" font-size="6.4" font-weight="900" fill="${secLCol}">2 (24V~)</text>`;
+          }
+          extra += `<text x="${lx1P - 12}" y="${midY - 1}" font-size="7.6" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(bTag)}</text>`;
+          extra += `<text x="${lx1P - 12}" y="${midY + 7.5}" font-size="6.0" font-weight="800" fill="#475569" text-anchor="end">${escSvg(spec || '230/24V~')}</text>`;
+        }
+
+        activeDomain = (spec.includes('=') || spec.toUpperCase().includes('DC')) ? 'SEC_24VDC' : 'SEC_24VAC';
+        curY = botY;
+        return;
+      }
+
+      // ======================================================================
+      // B) NAPÁJACÍ ZDROJ 230V AC / 24V DC (G1): PRIMÁR L + MODRÝ N -> SEKUNDÁR +24V a 0V (DC)
+      // ======================================================================
+      if (bType === 'PSU_24V') {
+        if (is3PMode) {
+          const pLeftX = secLeftX3P;
+          const pRightX = secRightX3P;
+          const p1Col = pColOf(phasePoles[0]);
+
+          extra += `<line x1="${phaseXs3P[0]}" y1="${curY}" x2="${phaseXs3P[0]}" y2="${topY - 3}" stroke="${p1Col}" stroke-width="1.35"/>`;
+          if (Math.abs(phaseXs3P[0] - pLeftX) > 0.4) {
+            extra += `<line x1="${phaseXs3P[0]}" y1="${topY - 3}" x2="${pLeftX}" y2="${topY - 3}" stroke="${p1Col}" stroke-width="1.35"/>`;
+          }
+          extra += `<line x1="${pLeftX}" y1="${topY - 3}" x2="${pLeftX}" y2="${topY}" stroke="${p1Col}" stroke-width="1.35"/>`;
+
+          if (hasNWire) {
+            const nx = ensureMainsNTappedTo(topY - 3);
+            if (Math.abs(nx - pRightX) > 0.4) {
+              extra += `<line x1="${nx}" y1="${topY - 3}" x2="${pRightX}" y2="${topY - 3}" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
+            }
+            extra += `<line x1="${pRightX}" y1="${topY - 3}" x2="${pRightX}" y2="${topY}" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
+          }
+
+          extra += `<rect x="${xMid - 15}" y="${topY}" width="30" height="${unitH}" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.35"/>`;
+          extra += `<line x1="${xMid - 15}" y1="${botY}" x2="${xMid + 15}" y2="${topY}" stroke="#0f172a" stroke-width="1.05"/>`;
+          extra += `<text x="${xMid - 9}" y="${topY + unitH * 0.42}" font-size="7.2" font-weight="900">~</text>`;
+          extra += `<text x="${xMid + 5}" y="${topY + unitH * 0.88}" font-size="7.4" font-weight="900" fill="${secLCol}">=</text>`;
+          extra += `<text x="${pLeftX - 2}" y="${topY - 1.5}" font-size="5.2" font-weight="800" fill="#0f172a" text-anchor="end">L</text>`;
+          extra += `<text x="${pRightX + 2}" y="${topY - 1.5}" font-size="5.2" font-weight="800" fill="${cols.COL_N}">N</text>`;
+          extra += `<text x="${pLeftX - 2}" y="${botY + 5.5}" font-size="5.5" font-weight="900" fill="${secLCol}" text-anchor="end">+</text>`;
+          extra += `<text x="${pRightX + 2}" y="${botY + 5.5}" font-size="5.5" font-weight="900" fill="${secRetCol}">−</text>`;
+          extra += `<text x="${xMid - 18}" y="${topY + unitH * 0.45}" font-size="7.5" font-weight="900" fill="#0284c7" text-anchor="end">${escSvg(bTag)}</text>`;
+          extra += `<text x="${xMid - 18}" y="${topY + unitH * 0.84}" font-size="5.8" font-weight="800" fill="#b91c1c" text-anchor="end">${escSvg(spec || '24V DC')}</text>`;
+
+          if (!(isLast && hideBot)) {
+            secReturnLastY3P = botY;
+          }
+        } else {
+          // 1-PÓL SCHÉMA ZDROJA G1: L + modrý N končia na primári G1, dole pokračuje 1-pólová 24V DC cesta s "/2"
+          extra += `<line x1="${lx1P}" y1="${curY}" x2="${lx1P}" y2="${topY}" stroke="${cols.COL_L1}" stroke-width="1.45"/>`;
+          if (hasNWire) {
+            const nx = ensureMainsNTappedTo(topY + 5);
+            extra += `<line x1="${nx}" y1="${topY + 5}" x2="${lx1P + 14}" y2="${topY + 5}" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
+          }
+          extra += `<rect x="${lx1P - 13}" y="${topY}" width="27" height="${unitH}" rx="2" fill="#f8fafc" stroke="#0f172a" stroke-width="1.35"/>`;
+          extra += `<line x1="${lx1P - 13}" y1="${botY}" x2="${lx1P + 14}" y2="${topY}" stroke="#0f172a" stroke-width="1.05"/>`;
+          extra += `<text x="${lx1P - 8}" y="${topY + unitH * 0.42}" font-size="7.0" font-weight="900">~</text>`;
+          extra += `<text x="${lx1P + 4}" y="${topY + unitH * 0.88}" font-size="7.2" font-weight="900" fill="${secLCol}">=</text>`;
+          extra += `<text x="${lx1P - 16}" y="${topY + unitH * 0.45}" font-size="7.5" font-weight="900" fill="#0284c7" text-anchor="end">${escSvg(bTag)}</text>`;
+          extra += `<text x="${lx1P - 16}" y="${topY + unitH * 0.84}" font-size="5.8" font-weight="800" fill="#b91c1c" text-anchor="end">${escSvg(spec || '24V DC')}</text>`;
+
+          if (!(isLast && hideBot)) {
+            extra += `<line x1="${lx1P}" y1="${botY}" x2="${lx1P}" y2="${botY + 5}" stroke="${secLCol}" stroke-width="1.45"/>`;
+            extra += `<line x1="${lx1P - 3.5}" y1="${botY + 4}" x2="${lx1P + 3.5}" y2="${botY - 1}" stroke="${secLCol}" stroke-width="1.15"/>`;
+            extra += `<text x="${lx1P + 5}" y="${botY + 4.5}" font-size="6.3" font-weight="900" fill="${secLCol}">2 (24V=)</text>`;
+          }
+        }
+
+        activeDomain = 'SEC_24VDC';
+        curY = botY;
+        return;
+      }
+
+      // ======================================================================
+      // C) CIEVKA RELÉ / ČASOVAČA / STÝKAČA (KA2, KT5, COIL_KM):
+      //    - Ak je v 24V doméne (za TR1 alebo G1): napája sa čisto z 24V (A1/A2), ŽIADNY modrý 230V N sa k nej nepribližuje!
+      //    - Ak je v 230V doméne (napr. FA 6 -> KT5 na 230V): A1 ide z fázy FA 6 a A2 sa uzatvára na modrý 230V N(FI2)!
+      //    - Ak si používateľ zvolil režim 'CONTACT_PASS', kreslí sa ako spínací kontakt v ceste!
+      // ======================================================================
+      if (['AUX_RELAY', 'TIME_RELAY', 'COIL_KM'].includes(bType) && role !== 'CONTACT_PASS') {
+        const isKt = bType === 'TIME_RELAY';
+        const isSec = activeDomain !== 'MAINS_230_400';
+        const hotCol = isSec ? secLCol : cols.COL_L1;
+        const retDash = activeDomain === 'SEC_24VDC' ? 'stroke-dasharray="4,2"' : '';
+
+        if (is3PMode) {
+          // --- 3-PÓL SCHÉMA CIEVKY A1–A2: REÁLNE 2-VODIČOVÉ NAPOJENIE A1 (zľava/zhora) A A2 (návratový vodič 24V alebo 230V N)! ---
+          const boxCx = xMid;
+          if (isSec) {
+            // Napájanie A1 z ľavého 24V vodiča + napájanie A2 z pravého 24V vodiča zo sekundáru trafa/zdroja!
+            const startRetY = secReturnLastY3P !== null ? secReturnLastY3P : curY;
+            extra += `<line x1="${secLeftX3P}" y1="${curY}" x2="${secLeftX3P}" y2="${topY}" stroke="${secLCol}" stroke-width="1.35"/>`;
+            extra += `<line x1="${secRightX3P}" y1="${startRetY}" x2="${secRightX3P}" y2="${topY}" stroke="${secRetCol}" stroke-width="1.35" ${retDash}/>`;
+            extra += `<text x="${secLeftX3P - 2}" y="${topY - 1.5}" font-size="5.5" font-weight="800" fill="#334155" text-anchor="end">A1</text>`;
+            extra += `<text x="${secRightX3P + 2}" y="${topY - 1.5}" font-size="5.5" font-weight="800" fill="#334155">A2</text>`;
+
+            // Ak je pod touto cievkou ešte ďalší 24V prvok (paralelná cievka / kontakt), pretiahni oba 24V vodiče s uzlami ●
+            if (!isLast) {
+              secReturnLastY3P = botY;
+            }
+          } else {
+            // 230V cievka v 3-PÓL (napr. FA 6 -> KT5): A1 z fázy zhora, A2 dole/vpravo na modrý 230V N(FI)!
+            const p1Col = pColOf(phasePoles[0]);
+            extra += `<line x1="${phaseXs3P[0]}" y1="${curY}" x2="${phaseXs3P[0]}" y2="${topY}" stroke="${p1Col}" stroke-width="1.35"/>`;
+            if (Math.abs(phaseXs3P[0] - boxCx) > 0.5) {
+              extra += `<line x1="${phaseXs3P[0]}" y1="${topY}" x2="${boxCx}" y2="${topY}" stroke="${p1Col}" stroke-width="1.35"/>`;
+            }
+            extra += `<text x="${phaseXs3P[0] - 2}" y="${topY - 2}" font-size="5.6" font-weight="800" fill="#334155" text-anchor="end">A1</text>`;
+
+            if (hasNWire) {
+              const nx = ensureMainsNTappedTo(botY + 6);
+              if (!hideBot || !isLast) {
+                // Ak modrý N pokračuje aj ďalej dole na svorky -X13, sprav na ňom čistý modrý uzol ●!
+                extra += `<circle cx="${nx}" cy="${botY + 6}" r="2.4" fill="${cols.COL_N}"/>`;
+              }
+              extra += `<path d="M ${boxCx} ${botY} L ${boxCx} ${botY + 6} L ${nx} ${botY + 6}" fill="none" stroke="${cols.COL_N}" stroke-width="1.3"/>`;
+              extra += `<text x="${boxCx - 2}" y="${botY + 6}" font-size="5.6" font-weight="800" fill="${cols.COL_N}" text-anchor="end">A2</text>`;
+            }
+          }
+
+          const fillC = bType === 'COIL_KM' ? '#ecfdf5' : (isKt ? '#fefce8' : '#fff7ed');
+          extra += `<rect x="${boxCx - 15}" y="${topY}" width="30" height="${unitH}" rx="1.6" fill="${fillC}" stroke="#0f172a" stroke-width="1.35"/>`;
+          if (isKt) {
+            extra += `<line x1="${boxCx - 6}" y1="${topY}" x2="${boxCx - 6}" y2="${botY}" stroke="#0f172a" stroke-width="0.95"/>`;
+            extra += `<line x1="${boxCx - 15}" y1="${topY + 4}" x2="${boxCx - 6}" y2="${botY - 4}" stroke="#0f172a" stroke-width="0.85"/>`;
+            extra += `<line x1="${boxCx - 6}" y1="${topY + 4}" x2="${boxCx - 15}" y2="${botY - 4}" stroke="#0f172a" stroke-width="0.85"/>`;
+          }
+          const txtCx = boxCx + (isKt ? 4.2 : 0);
+          extra += `<text x="${txtCx}" y="${topY + unitH * 0.5}" font-size="7.1" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(bTag)}</text>`;
+          extra += `<text x="${txtCx}" y="${topY + unitH * 0.86}" font-size="5.7" font-weight="800" fill="${isSec ? secLCol : '#047857'}" text-anchor="middle">${escSvg(trunc(spec || (isSec ? '24V' : '230V'), 9))}</text>`;
+        } else {
+          // --- 1-PÓL SCHÉMA CIEVKY A1–A2 ---
+          extra += `<line x1="${lx1P}" y1="${curY}" x2="${lx1P}" y2="${topY}" stroke="${hotCol}" stroke-width="1.45"/>`;
+          if (!isSec && hasNWire) {
+            // V 230V režime (napr. KT5 pod FA 6) priveď modrý N na A2 cievky (ak N pokračuje na -X13, s uzlom ●; ak končí na cievke, ukonči ho tu!)
+            const nx = ensureMainsNTappedTo(topY + unitH * 0.5);
+            if (!hideBot || !isLast) {
+              extra += `<circle cx="${nx}" cy="${topY + unitH * 0.5}" r="2.3" fill="${cols.COL_N}"/>`;
+            }
+            extra += `<line x1="${lx1P + 14}" y1="${topY + unitH * 0.5}" x2="${nx}" y2="${topY + unitH * 0.5}" stroke="${cols.COL_N}" stroke-width="1.25"/>`;
+          }
+
+          const fillC = bType === 'COIL_KM' ? '#ecfdf5' : (isKt ? '#fefce8' : '#fff7ed');
+          extra += `<rect x="${lx1P - 14}" y="${topY}" width="28" height="${unitH}" rx="1.6" fill="${fillC}" stroke="#0f172a" stroke-width="1.35"/>`;
+          if (isKt) {
+            extra += `<line x1="${lx1P - 5.5}" y1="${topY}" x2="${lx1P - 5.5}" y2="${botY}" stroke="#0f172a" stroke-width="0.95"/>`;
+            extra += `<line x1="${lx1P - 14}" y1="${topY + 4}" x2="${lx1P - 5.5}" y2="${botY - 4}" stroke="#0f172a" stroke-width="0.85"/>`;
+            extra += `<line x1="${lx1P - 5.5}" y1="${topY + 4}" x2="${lx1P - 14}" y2="${botY - 4}" stroke="#0f172a" stroke-width="0.85"/>`;
+          }
+          const txtCx = lx1P + (isKt ? 4 : 0);
+          extra += `<text x="${txtCx}" y="${topY + unitH * 0.5}" font-size="7.0" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(bTag)}</text>`;
+          extra += `<text x="${txtCx}" y="${topY + unitH * 0.86}" font-size="5.6" font-weight="800" fill="${isSec ? secLCol : '#047857'}" text-anchor="middle">${escSvg(trunc(spec || (isSec ? '24V' : '230V'), 9))}</text>`;
+          extra += `<text x="${lx1P - 16}" y="${topY + unitH * 0.55}" font-size="5.8" font-weight="800" fill="#475569" text-anchor="end">A1/A2</text>`;
+        }
+
+        curY = botY;
+        if (isLast && hideBot) stoppedChain = true;
+        return;
+      }
+
+      // ======================================================================
+      // D) SPÍNACÍ KONTAKT V CESTE (CONTACTOR -KM, alebo KA/KT prepnuté do režimu "Kontakt v ceste")
+      //    A OSTATNÉ PRIECHOZIE PRVKY (FUSE_FU, THERMAL, SWITCH, METER, CTRL_FEED)
+      // ======================================================================
+      const isSec = activeDomain !== 'MAINS_230_400';
+      if (isSec && is3PMode) {
+        // V 3-PÓL 24V doméne prechádza spínací kontakt ľavým (+24V) vodičom, zatiaľ čo pravý (0V / 24V_2) ide súbežne bez prerušenia!
+        const startRetY = secReturnLastY3P !== null ? secReturnLastY3P : curY;
+        extra += `<line x1="${secRightX3P}" y1="${startRetY}" x2="${secRightX3P}" y2="${botY}" stroke="${secRetCol}" stroke-width="1.35" ${activeDomain === 'SEC_24VDC' ? 'stroke-dasharray="4,2"' : ''}/>`;
+        secReturnLastY3P = botY;
+
+        const drawn24 = hcDrawSingleChainUnitSvg(
+          ['AUX_RELAY', 'TIME_RELAY'].includes(bType) ? { ...sObj, type: 'CONTACTOR' } : sObj,
+          false, ['L1'], [secLeftX3P], secLeftX3P, null, false, tapNY,
+          curY, gap, unitH, secLCol, cols, isLast, hideBot
+        );
+        extra += drawn24.svg;
+        curY = drawn24.nextY;
+        if (drawn24.stopsHere) stoppedChain = true;
+      } else {
+        const effObj = (['AUX_RELAY', 'TIME_RELAY'].includes(bType) && role === 'CONTACT_PASS')
+          ? { ...sObj, type: 'CONTACTOR' }
+          : sObj;
+        const drawn = hcDrawSingleChainUnitSvg(
+          effObj, is3PMode, phasePoles, phaseXs3P, lx1P, is3PMode ? nx3P : nx1P, hasNWire && !isSec, tapNY,
+          curY, gap, unitH, isSec ? secLCol : cols.COL_L1, cols, isLast, hideBot
+        );
+        extra += drawn.svg;
+        curY = drawn.nextY;
+        if (drawn.stopsHere) stoppedChain = true;
+      }
+    });
+
+    // ========================================================================
+    // 3. SPODNÉ VÝSTUPNÉ SVORKY (-X):
+    //    - Ak stĺpec prešiel na 24V (za TR1 alebo G1) a má zapnuté svorky -X (napr. vývod 24V von z rozvádzača),
+    //      na svorky -X idú 24V vodiče (+24V / 0V), NIKDY nie modrý 230V N!
+    //    - Ak je stĺpec klasický 230/400V (napr. FA 4 -> KM4 alebo FA 6 -> KT5 s paralelným 230V vývodom),
+    //      na svorky -X idú fázy L + modrý 230V N + PE!
+    // ========================================================================
+    if (!hideBot && !stoppedChain) {
+      if (activeDomain !== 'MAINS_230_400') {
+        // 24V SEKUNDÁRNY VÝVOD DOLE NA SVORKY -X (bez miešania s 230V N!)
+        const retDash = activeDomain === 'SEC_24VDC' ? 'stroke-dasharray="4,2"' : '';
+        if (is3PMode) {
+          const startRetY = secReturnLastY3P !== null ? secReturnLastY3P : curY;
+          extra += `<line x1="${secLeftX3P}" y1="${curY}" x2="${secLeftX3P}" y2="470" stroke="${secLCol}" stroke-width="1.35"/>`;
+          extra += `<circle cx="${secLeftX3P}" cy="473" r="2.8" fill="#fff" stroke="${secLCol}" stroke-width="1.2"/>`;
+          extra += `<line x1="${secRightX3P}" y1="${startRetY}" x2="${secRightX3P}" y2="470" stroke="${secRetCol}" stroke-width="1.35" ${retDash}/>`;
+          extra += `<circle cx="${secRightX3P}" cy="473" r="2.8" fill="#fff" stroke="${secRetCol}" stroke-width="1.2"/>`;
+          extra += `<text x="${secLeftX3P - 5}" y="476" font-size="7.5" font-weight="800" fill="${secLCol}" text-anchor="end">${escSvg(it.term)}</text>`;
+          extra += `<text x="${secRightX3P + 5}" y="468" font-size="6.0" font-weight="900" fill="${secLCol}">${activeDomain === 'SEC_24VDC' ? '24V DC' : '24V AC'}</text>`;
+        } else {
+          extra += `<line x1="${lx1P}" y1="${curY}" x2="${lx1P}" y2="470" stroke="${secLCol}" stroke-width="1.5"/>`;
+          extra += `<circle cx="${lx1P}" cy="474" r="3.2" fill="#fff" stroke="${secLCol}" stroke-width="1.3"/>`;
+          extra += `<text x="${lx1P - 6}" y="477" font-size="7.8" font-weight="700" fill="${secLCol}" text-anchor="end">${escSvg(it.term)}</text>`;
+          extra += `<text x="${lx1P + 6}" y="477" font-size="6.3" font-weight="900" fill="${secLCol}">${activeDomain === 'SEC_24VDC' ? '24V=' : '24V~'}</text>`;
+        }
+      } else {
+        // KLASICKÝ 230V / 400V VÝVOD DOLE NA SVORKY -X
+        if (is3PMode) {
+          phasePoles.forEach((p, idx) => {
+            extra += `<line x1="${phaseXs3P[idx]}" y1="${curY}" x2="${phaseXs3P[idx]}" y2="470" stroke="${pColOf(p)}" stroke-width="1.35"/>`;
+            extra += `<circle cx="${phaseXs3P[idx]}" cy="473" r="2.8" fill="#fff" stroke="${pColOf(p)}" stroke-width="1.2"/>`;
+          });
+          if (hasNWire && nx3P) {
+            ensureMainsNTappedTo(470);
+            extra += `<circle cx="${nx3P}" cy="473" r="2.8" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.2"/>`;
+          }
+          if (it.hasPE) {
+            extra += `<circle cx="${pex3P}" cy="${busY.PE}" r="2.8" fill="${cols.COL_PE}"/>`;
+            extra += `<line x1="${pex3P}" y1="${busY.PE}" x2="${pex3P}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`;
+            extra += `<circle cx="${pex3P}" cy="473" r="2.8" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.2"/>`;
+          }
+          extra += `<text x="${phaseXs3P[0] - 5}" y="476" font-size="7.5" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`;
+          extra += drawBottomLoad3P(it, phaseXs3P[0], 12, phasePoles, pex3P, it.hasPE);
+        } else {
+          extra += `<line x1="${lx1P}" y1="${curY}" x2="${lx1P}" y2="470" stroke="${cols.COL_L1}" stroke-width="1.5"/>`;
+          if (!is1F && phaseCnt >= 2 && typeof window.drawNormSlashMarkSvg === 'function') {
+            extra += window.drawNormSlashMarkSvg(lx1P, 446, phaseCnt, '', '#0f172a');
+          }
+          extra += `<circle cx="${lx1P}" cy="474" r="3.2" fill="#fff" stroke="#000" stroke-width="1.3"/>`;
+          if (hasNWire) {
+            ensureMainsNTappedTo(470);
+            extra += `<circle cx="${nx1P}" cy="474" r="3.2" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.3"/>`;
+          }
+          if (it.hasPE) {
+            extra += `<circle cx="${pex1P}" cy="${busY.PE}" r="3.0" fill="${cols.COL_PE}"/>`;
+            extra += `<line x1="${pex1P}" y1="${busY.PE}" x2="${pex1P}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`;
+            extra += `<circle cx="${pex1P}" cy="474" r="3.2" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`;
+          }
+          extra += `<text x="${lx1P - 6}" y="477" font-size="7.8" font-weight="700" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`;
+          extra += drawBottomLoad1P(it, lx1P, nx1P, pex1P, hasNWire);
+        }
+      }
+    }
+
+    return baseColSvg + extra;
+  }
+
+  window.drawFeederColumn1P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+    return renderCleanDomainAwareColumn(prev1P, false, it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+  };
+
+  window.drawFeederColumn3P = function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+    return renderCleanDomainAwareColumn(prev3P, true, it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+  };
+})();
+
+/* ============================================================================
+   DOPLNENIE RÝCHLYCH PREPÍNAČOV ZAPOJENIA PRIAMO POD KAŽDÝ PRVOK V PRAVOM PANELI
+============================================================================ */
+const _prevInspectorM22 = renderInspector;
+renderInspector = function() {
+  _prevInspectorM22();
+
+  const sh = getActiveSheet();
+  const editBox = document.getElementById('rightTabEdit');
+  if (!editBox || !sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+  const found = findSelectedItem();
+  if (!found || found.item.isIncoming) return;
+
+  const it = found.item;
+  const chainArr = hcGetPowerChainArray(it);
+  const slotRows = editBox.querySelectorAll('.hc-m20-slot-row');
+
+  slotRows.forEach((rowEl, idx) => {
+    const sObj = chainArr[idx];
+    if (!sObj || rowEl.querySelector('.hc-m22-wire-mode')) return;
+
+    if (sObj.type === 'TRAFO') {
+      const is400 = sObj.wireRole === 'PRI_400_LL' || String(sObj.spec || '').startsWith('400');
+      const div = document.createElement('div');
+      div.className = 'hc-m22-wire-mode';
+      div.innerHTML = `
+        <button type="button" class="hc-m22-chip ${!is400 ? 'active' : ''}" onclick="hcSetPowerSlotWireRole(${idx},'PRI_230_LN')">
+          🔵 Primár 230V (L + modrý N) → Sek. oddelené
+        </button>
+        <button type="button" class="hc-m22-chip ${is400 ? 'active-warn' : ''}" onclick="hcSetPowerSlotWireRole(${idx},'PRI_400_LL')">
+          ⚡ Primár 400V (2 fázy L1+L2 bez N)
+        </button>
+      `;
+      rowEl.appendChild(div);
+    } else if (sObj.type === 'PSU_24V') {
+      const info = document.createElement('div');
+      info.style.cssText = 'font-size:9.5px;color:#86efac;margin-top:4px;';
+      info.textContent = '✔ Primár L + modrý N sa uzavrie na zdroji, pod ním pokračuje oddelené 24V DC (+ / 0V).';
+      rowEl.appendChild(info);
+    } else if (['AUX_RELAY', 'TIME_RELAY'].includes(sObj.type)) {
+      const isContactPass = sObj.wireRole === 'CONTACT_PASS';
+      const div = document.createElement('div');
+      div.className = 'hc-m22-wire-mode';
+      div.innerHTML = `
+        <button type="button" class="hc-m22-chip ${!isContactPass ? 'active' : ''}" onclick="hcSetPowerSlotWireRole(${idx},'COIL_END')">
+          🧲 Napája cievku A1–A2 (koniec / paralelne)
+        </button>
+        <button type="button" class="hc-m22-chip ${isContactPass ? 'active-warn' : ''}" onclick="hcSetPowerSlotWireRole(${idx},'CONTACT_PASS')">
+          🔀 Spínací kontakt v ceste (pokračuje nižšie)
+        </button>
+      `;
+      rowEl.appendChild(div);
+    }
+  });
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  renderAll();
+}
 </script>
 </body>
 </html>
