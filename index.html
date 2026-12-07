@@ -10260,7 +10260,66 @@ if (typeof project !== 'undefined' && project?.sheets) {
     renderAll();
   }
 }
+/* ============================================================================
+   18. MOSTÍK PRE MODULY 19–24 (Registrácia blokov, vedľajší box & základné funkcie)
+============================================================================ */
+var hcSelectedRungId = null;
+function hcNormTag(t) { return String(t || '').trim().replace(/^[-+=]+/, '').replace(/\s+/g, '').toUpperCase(); }
+function hcDisplayTag(t) { const s = String(t || '').trim(); return s.startsWith('-') ? s.slice(1) : s; }
+function hcIsControlSheet(sh) { return Boolean(sh && sh.sheetKind === 'CONTROL'); }
+function hcGetSheetPageNumber(sheetId) {
+  const idx = (project?.sheets || []).findIndex(s => s.id === sheetId);
+  return idx >= 0 ? String(idx + 2).padStart(2, '0') : '02';
+}
+function hcCollectPowerReferences() {
+  return { breakers: [], powerSources24: [], transformers: [], contactors: [], thermalRelays: [], timeRelays: [], auxRelays: [], existingPhysicalNormTags: new Set() };
+}
+function hcCollectControlCrossRefs() {
+  return { coilLocations: {}, contactMirror: {}, contactLocations: {}, sourceUsages: {} };
+}
+function hcSyncControlSheetsPhysicalItems() {}
+function hcFindControlDeviceMeta() { return null; }
+function hcBuildCleanControlSheetSvg() { return ''; }
+function hcCreateControlSheet() {}
 
+(function initM18Bridge() {
+  if (typeof CHAIN_BLOCKS !== 'undefined') {
+    Object.assign(CHAIN_BLOCKS, {
+      'TRAFO':      { label: '🌀 Ovládací transformátor -TR (400/230V → 24V)', te1: 2, te3: 3, pv: 4.5 },
+      'PSU_24V':    { label: '🔌 Napájací zdroj 230V / 24V DC -G1 (Mean Well)', te1: 2, te3: 2, pv: 3.2 },
+      'TIME_RELAY': { label: '⏱️ Časové relé -KT (Finder 80.01 / Elko)',       te1: 1, te3: 1, pv: 1.2 },
+      'AUX_RELAY':  { label: '🔶 Pomocné / EPS relé 24V / 230V -KA',           te1: 1, te3: 1, pv: 0.9 },
+      'FUSE_FU':    { label: '🧨 Poistkový odpínač 10×38 -FU',                 te1: 1, te3: 3, pv: 0.8 },
+      'CTRL_FEED':  { label: '⚙️ Napájanie ovládacej časti (→ Ovládací list)', te1: 0, te3: 0, pv: 0.0 }
+    });
+  }
+  if (typeof POWER_CHAINABLE_KINDS !== 'undefined') {
+    ['TRAFO_CTRL', 'PSU_24V_STANDALONE', 'TIME_RELAY', 'AUX_RELAY', 'FUSE_CTRL'].forEach(k => {
+      if (!POWER_CHAINABLE_KINDS.includes(k)) POWER_CHAINABLE_KINDS.push(k);
+    });
+  }
+
+  // Zachovanie kontajnera #hcParSideBySideBox v pravom paneli pre Modul 21 a Modul 23
+  const _prevInspBridge = renderInspector;
+  renderInspector = function() {
+    _prevInspBridge();
+    const sh = getActiveSheet();
+    const editBox = document.getElementById('rightTabEdit');
+    if (!editBox || !sh || hcIsControlSheet(sh)) return;
+    const isDocTab = ['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'manual_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab);
+    const found = findSelectedItem();
+    if (!found || isDocTab || found.item.isIncoming) return;
+    const it = found.item;
+    if (!['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'CTRL_CIRCUIT'].includes(it.kind) && !document.getElementById('hcParSideBySideBox')) {
+      const parBox = document.createElement('div');
+      parBox.id = 'hcParSideBySideBox';
+      parBox.className = 'hc-eplan-card';
+      const rcdBox = editBox.querySelector('.rcd-bus-box');
+      if (rcdBox) rcdBox.insertAdjacentElement('afterend', parBox);
+      else editBox.appendChild(parBox);
+    }
+  };
+})();
 /* ============================================================================
    19. MODUL: OPRAVA DETAIĽOV 1-PÓL A 3-PÓL SCHÉM PODĽA STN EN 60617 / 33 2000
        1. Stýkač (-KM) ani tep. relé (-F) NIKDY neodpína vodič N (N ide bez prerušenia až dole)
