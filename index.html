@@ -13188,16 +13188,19 @@ try {
   }
 })();
 /* ============================================================================
-   20. MODUL: AŽ 10 PRVKOV POD SEBOU V SILOVEJ AJ OVLÁDACEJ CESTE + CIEVKA A1/A2
-       (24V DC / 24V AC / 230V AC) + 1-KLIK VYPNUTIE SVORIEK (-X12) + PREKLIK Z KT/KA/G1
-       ROVNO DO OVLÁDACEJ SCHÉMY + VIAC NADVÄZUJÚCICH ZARIADENÍ A PARALELNÉ CIEVKY
+   20. MODUL (OPRAVENÝ BEZ DUPLICITY VÝKRESU — v2.0.1):
+       - Odstránené dvojité kreslenie slotov (_realSlot2 / _realSlot3 kolízia M18+M19+M20)
+       - Jednotné čisté kreslenie 1 až 10 prvkov pod hlavným prístrojom v 1-PÓL aj 3-PÓL
+       - Cievka A1/A2 (24V DC / 24V AC / 230V AC), 1-klik vypnutie svoriek (-X12)
+       - Preklik z KT/KA/G1/TR rovno do Ovládacej schémy + nadväzné stĺpce a paralelné cievky
 ============================================================================ */
-(function initModule20MultiChainAndControl() {
+(function initModule20CleanUnified() {
   const bTitle = document.querySelector('.brand-title');
-  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.0 (10-prvkové cesty, 24V/230V & Nadväzné ovládanie)';
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.0.1 (Čisté 10-prvkové cesty & Ovládanie)';
 
   const st = document.createElement('style');
   st.textContent = `
+    * { box-sizing: border-box; }
     .hc-m20-slot-row {
       background: #0f172a;
       border: 1px solid #334155;
@@ -13231,7 +13234,6 @@ try {
   `;
   document.head.appendChild(st);
 
-  // Pridaj Cievku stýkača A1/A2 (24V / 230V) priamo do stavebných blokov silového stĺpca
   if (typeof CHAIN_BLOCKS !== 'undefined') {
     CHAIN_BLOCKS['COIL_KM'] = {
       label: '🧲 Cievka stýkača / relé A1–A2 (-KM / -KA • 24V / 230V)',
@@ -13243,24 +13245,24 @@ try {
 })();
 
 /* ============================================================================
-   1. ZJEDNOTENÉ POLE AŽ 10 PRVKOV POD HLAVNÝM PRÍSTROJOM V SILOVOM STĹPCI
+   1. DÁTOVÉ POLE AŽ 10 PRVKOV POD HLAVNÝM PRÍSTROJOM V SILOVOM STĹPCI
 ============================================================================ */
 function hcGetPowerChainArray(it) {
   if (!it) return [];
+  if (it._m20HideSlots) return [];
   if (!Array.isArray(it.chainSlots)) {
     it.chainSlots = [];
-    const sl = typeof getItemSlots === 'function' ? getItemSlots(it) : { slot2: it.slot2, slot2Tag: it.slot2Tag, slot3: it.slot3, slot3Tag: it.slot3Tag };
-    const s2 = it._realSlot2 !== undefined ? it._realSlot2 : sl.slot2;
-    const s3 = it._realSlot3 !== undefined ? it._realSlot3 : sl.slot3;
-    if (s2) it.chainSlots.push({ type: s2, tag: sl.slot2Tag || '-KM1', spec: it.slot2Spec || '' });
-    if (s3) it.chainSlots.push({ type: s3, tag: sl.slot3Tag || '-KM2', spec: it.slot3Spec || '' });
+    const s2 = it._realSlot2 !== undefined ? it._realSlot2 : (it.slot2 || '');
+    const s3 = it._realSlot3 !== undefined ? it._realSlot3 : (it.slot3 || '');
+    if (s2) it.chainSlots.push({ type: s2, tag: it.slot2Tag || '-KM1', spec: it.slot2Spec || '' });
+    if (s3) it.chainSlots.push({ type: s3, tag: it.slot3Tag || '-KM2', spec: it.slot3Spec || '' });
   }
   return it.chainSlots.slice(0, 10);
 }
 
 function hcSyncLegacySlotsFromChain(it) {
   if (!it) return;
-  const arr = hcGetPowerChainArray(it);
+  const arr = Array.isArray(it.chainSlots) ? it.chainSlots.slice(0, 10) : [];
   it.slot2 = arr[0]?.type || '';
   it.slot2Tag = arr[0]?.tag || '';
   it.slot2Spec = arr[0]?.spec || '';
@@ -13318,7 +13320,6 @@ function hcUpdatePowerSlotRow(idx, key, val) {
   if (key === 'type') {
     arr[idx].tag = hcDefaultTagForBlock(val, idx + 1);
     arr[idx].spec = hcDefaultSpecForBlock(val);
-    // Ak je na konci cievka KM alebo vývod do ovládania, predvolene vypni spodné svorky -X (ak neboli ručne zamknuté)
     if ((val === 'COIL_KM' || val === 'CTRL_FEED') && (!it.bottomMode || it.bottomMode === 'AUTO')) {
       it.bottomMode = 'HIDE';
     }
@@ -13371,7 +13372,7 @@ function hcToggleBottomTerminalsDirect(checked) {
   renderAll();
 }
 
-/* Započítanie modulov TE, strát Pv, kusovníka a štítkov 17,5mm pre prvky 3..10 v silovom stĺpci */
+/* Výpočet TE, strát Pv, názvu do kusovníka a štítkov 17,5mm pre prvky 1..10 */
 const _prevCalcTeM20 = calcItemTe;
 calcItemTe = function(it) {
   let te = _prevCalcTeM20(it);
@@ -13403,7 +13404,7 @@ autoModelByBrand = function(it) {
     for (let i = 0; i < Math.min(10, it.chainSlots.length); i++) {
       const s = it.chainSlots[i];
       if (!s?.type) continue;
-      if (i < 2 && s.type !== 'COIL_KM') continue; // slot 1 a 2 už pridal predošlý modul
+      if (i < 2 && s.type !== 'COIL_KM') continue;
       if (s.type === 'COIL_KM') base += ` + Cievka ${s.tag || '-KM'}(${s.spec || '24V'})`;
       else base += ` + ${s.tag || s.type}`;
     }
@@ -13450,7 +13451,6 @@ if (typeof expandPhysicalDinDevices === 'function') {
   };
 }
 
-/* Rozšírenie zberu silových referencií (pre krížové odkazy Ovládacej schémy) na všetkých 10 slotov */
 const _prevCollectPowerM20 = hcCollectPowerReferences;
 hcCollectPowerReferences = function(proj) {
   const res = _prevCollectPowerM20(proj);
@@ -13493,7 +13493,6 @@ hcCollectPowerReferences = function(proj) {
   return res;
 };
 
-/* Ak posledný slot v stĺpci je COIL_KM (cievka A1-A2) alebo CTRL_FEED, predvolene nekresli spodné svorky -X */
 const _prevHasBotM20 = window.hasBottomTerminalOutput;
 window.hasBottomTerminalOutput = function(it, sheet) {
   if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) return false;
@@ -13505,18 +13504,17 @@ window.hasBottomTerminalOutput = function(it, sheet) {
 };
 
 /* ============================================================================
-   2. DYNAMICKÉ VYKRESLENIE AŽ 10 PRVKOV POD SEBOU V 1-PÓL AJ 3-PÓL SILOVEJ SCHÉME
-      (vrátane automatického prispôsobenia mierky pri 4 až 10 prvkoch a cievky A1/A2!)
+   2. JEDNOTNÉ BEZDUPLICITNÉ VYKRESLENIE 1 AŽ 10 PRVKOV POD ISTIČOM (1-PÓL AJ 3-PÓL)
 ============================================================================ */
 function hcCalcChainScaleAndLayout(it, devTopY, h1, hasParChildBelowSlot1) {
   const activeSlots = hcGetPowerChainArray(it).filter(s => s && s.type);
   const afterSlot1Y = devTopY + h1;
   if (activeSlots.length === 0) {
-    return { activeSlots, afterSlot1Y, firstGap: 14, stepGap: 12, scaleY: 1, chainOutY: afterSlot1Y };
+    return { activeSlots, afterSlot1Y, firstGap: 14, stepGap: 12, baseH: () => 0, scaleY: 1, chainOutY: afterSlot1Y };
   }
 
-  const firstGapRaw = hasParChildBelowSlot1 ? 24 : 11;
-  const stepGapRaw = activeSlots.length >= 6 ? 6 : (activeSlots.length >= 4 ? 8 : 11);
+  const firstGapRaw = hasParChildBelowSlot1 ? 24 : 12;
+  const stepGapRaw = activeSlots.length >= 6 ? 7 : (activeSlots.length >= 4 ? 9 : 12);
   const baseH = (t) => (t === 'THERMAL' ? 18 : (t === 'SWITCH' ? 22 : 26));
 
   let rawTotalH = firstGapRaw + baseH(activeSlots[0].type);
@@ -13524,7 +13522,7 @@ function hcCalcChainScaleAndLayout(it, devTopY, h1, hasParChildBelowSlot1) {
     rawTotalH += stepGapRaw + baseH(activeSlots[i].type);
   }
 
-  const maxAvailH = Math.max(95, 434 - afterSlot1Y);
+  const maxAvailH = Math.max(95, 432 - afterSlot1Y);
   const scaleY = rawTotalH > maxAvailH ? Math.max(0.46, maxAvailH / rawTotalH) : 1;
   const chainOutY = Math.round((afterSlot1Y + rawTotalH * scaleY) * 10) / 10;
 
@@ -13541,20 +13539,29 @@ function hcCalcChainScaleAndLayout(it, devTopY, h1, hasParChildBelowSlot1) {
 
 const _prevVertLayoutM20 = window.computeColumnVerticalLayout;
 window.computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
-  const activeSlots = hcGetPowerChainArray(it).filter(s => s && s.type);
-  if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet)) || activeSlots.length <= 2 && !activeSlots.some(s => s.type === 'COIL_KM')) {
+  if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) {
     return _prevVertLayoutM20(it, sheet, rcdBusMap, memo);
   }
   if (memo[it.id]) return memo[it.id];
 
-  // Získaj devTopY a afterSlot1Y z predošlého výpočtu bez slotov, potom dopočítaj presnú dĺžku až 10 slotov
-  const saved2 = it.slot2, saved3 = it.slot3;
+  const activeSlots = hcGetPowerChainArray(it).filter(s => s && s.type);
+  if (activeSlots.length === 0) {
+    return _prevVertLayoutM20(it, sheet, rcdBusMap, memo);
+  }
+
+  // Získaj čistý vrch a spodok hlavného prístroja (Slot 1) s úplne potlačenými slotmi vrátane _realSlot2 / _realSlot3!
+  const sv2 = it.slot2, sv3 = it.slot3, rsv2 = it._realSlot2, rsv3 = it._realSlot3;
   it.slot2 = ''; it.slot3 = '';
+  delete it._realSlot2; delete it._realSlot3;
+  it._m20HideSlots = true;
   let baseRes;
   try {
     baseRes = _prevVertLayoutM20(it, sheet, rcdBusMap, {});
   } finally {
-    it.slot2 = saved2; it.slot3 = saved3;
+    delete it._m20HideSlots;
+    it.slot2 = sv2; it.slot3 = sv3;
+    if (rsv2 !== undefined) it._realSlot2 = rsv2;
+    if (rsv3 !== undefined) it._realSlot3 = rsv3;
   }
 
   const h1 = baseRes.afterSlot1Y - baseRes.devTopY;
@@ -13573,17 +13580,16 @@ window.computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
   return finalRes;
 };
 
-/* Kreslenie ľubovoľného bloku (1..10) vrátane Cievky stýkača COIL_KM (24V / 230V) */
+/* Kreslenie jedného prvku v reťazci pod ističom (1..10) */
 function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNWire, tapNY, startY, gapBefore, unitH, lineCol, cols, isLastSlot, hideBottomTerms) {
   const bType = sObj.type;
   const bTag = hcDisplayTag(sObj.tag || '-KM1');
-  const spec = sObj.spec || '';
+  const spec = String(sObj.spec || '').trim();
   const topY = startY + gapBefore;
   const botY = topY + unitH;
   const pColOf = (p) => p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
   let g = '';
 
-  // Prívodné fázové čiary do prvku
   if (is3P) {
     phasePoles.forEach((p, idx) => {
       g += `<line x1="${phaseXs[idx]}" y1="${startY}" x2="${phaseXs[idx]}" y2="${topY}" stroke="${pColOf(p)}" stroke-width="1.3"/>`;
@@ -13593,18 +13599,17 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
   }
 
   const cx = is3P ? ((phaseXs[0] + phaseXs[phaseXs.length - 1]) / 2) : lx;
-  const leftLabelX = is3P ? (phaseXs[0] - 13) : (lx - 15);
+  const leftLabelX = is3P ? (phaseXs[0] - 14) : (lx - 16);
 
   if (bType === 'CTRL_FEED') {
     g += `<polygon points="${cx - 4},${topY} ${cx + 4},${topY} ${cx},${topY + 7}" fill="#0f172a"/>`;
     g += `<rect x="${cx - 38}" y="${topY + 8}" width="76" height="19" rx="3" fill="#fefce8" stroke="#d97706" stroke-width="1.2"/>`;
     g += `<text x="${cx}" y="${topY + 16.5}" font-size="6.6" font-weight="900" fill="#92400e" text-anchor="middle">${escSvg(bTag || '→ OVLÁDANIE')}</text>`;
     g += `<text x="${cx}" y="${topY + 23.5}" font-size="5.8" font-weight="700" fill="#475569" text-anchor="middle">${escSvg(trunc(spec || 'Ovládacia schéma', 22))}</text>`;
-    return { svg: g, nextY: topY + 27, stopsHere: true, usedReturnN: false };
+    return { svg: g, nextY: topY + 27, stopsHere: true };
   }
 
   if (bType === 'COIL_KM') {
-    // CIEVKA STÝKAČA / RELÉ A1–A2 (24V DC / 24V AC / 230V AC) — pri skrytých spodných svorkách uzavrie A2 na N / 0V!
     const is24 = spec.includes('24');
     g += `<rect x="${cx - 14}" y="${topY}" width="28" height="${unitH}" fill="#ecfdf5" stroke="#0f172a" stroke-width="1.35"/>`;
     g += `<text x="${cx + 3.5}" y="${topY - 2}" font-size="5.7" font-weight="700" fill="#475569">A1</text>`;
@@ -13614,23 +13619,24 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
 
     if (isLastSlot && hideBottomTerms) {
       if (is24) {
-        g += `<line x1="${cx}" y1="${botY}" x2="${cx}" y2="${botY + 12}" stroke="#0369a1" stroke-width="1.3"/>`;
-        g += `<line x1="${cx - 7}" y1="${botY + 12}" x2="${cx + 7}" y2="${botY + 12}" stroke="#0369a1" stroke-width="1.5"/>`;
-        g += `<text x="${cx + 9}" y="${botY + 14}" font-size="6.0" font-weight="900" fill="#0369a1">0V</text>`;
+        g += `<line x1="${cx}" y1="${botY}" x2="${cx}" y2="${botY + 11}" stroke="#0369a1" stroke-width="1.3"/>`;
+        g += `<line x1="${cx - 7}" y1="${botY + 11}" x2="${cx + 7}" y2="${botY + 11}" stroke="#0369a1" stroke-width="1.5"/>`;
+        g += `<text x="${cx + 9}" y="${botY + 13}" font-size="6.0" font-weight="900" fill="#0369a1">0V</text>`;
       } else if (nx) {
         g += `<circle cx="${nx}" cy="${tapNY}" r="2.7" fill="${cols.COL_N}"/>`;
         g += `<path d="M ${cx} ${botY} L ${cx} ${botY + 10} L ${nx} ${botY + 10} L ${nx} ${tapNY}" fill="none" stroke="${cols.COL_N}" stroke-width="1.3"/>`;
       }
-      return { svg: g, nextY: botY, stopsHere: true, usedReturnN: true };
+      return { svg: g, nextY: botY, stopsHere: true };
     }
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   if (bType === 'CONTACTOR') {
     if (is3P) {
       const lastPx = phaseXs[phaseXs.length - 1];
       g += `<line x1="${phaseXs[0] - 12}" y1="${topY + unitH * 0.5}" x2="${lastPx - 2}" y2="${topY + unitH * 0.5}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2.5,2"/>`;
-      g += `<text x="${phaseXs[0] - 14}" y="${topY + unitH * 0.62}" font-size="7.6" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(trunc(bTag, 8))}</text>`;
+      g += `<text x="${phaseXs[0] - 14}" y="${topY + unitH * 0.52}" font-size="7.6" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(trunc(bTag, 8))}</text>`;
+      if (spec) g += `<text x="${phaseXs[0] - 14}" y="${topY + unitH * 0.86}" font-size="5.8" font-weight="700" fill="#475569" text-anchor="end">${escSvg(trunc(spec, 10))}</text>`;
       phasePoles.forEach((_, idx) => {
         const px = phaseXs[idx];
         g += `<circle cx="${px}" cy="${topY}" r="1.6" fill="#000"/>`;
@@ -13640,9 +13646,10 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
       g += `<circle cx="${lx}" cy="${topY}" r="1.7" fill="#000"/>`;
       g += `<line x1="${lx}" y1="${botY}" x2="${lx - 7}" y2="${topY + 1.5}" stroke="#000" stroke-width="1.6"/>`;
       g += `<line x1="${lx - 14}" y1="${topY + unitH * 0.5}" x2="${lx - 3.5}" y2="${topY + unitH * 0.5}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`;
-      g += `<text x="${lx - 16}" y="${topY + unitH * 0.62}" font-size="7.8" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(trunc(bTag, 9))}</text>`;
+      g += `<text x="${lx - 16}" y="${topY + unitH * 0.52}" font-size="7.8" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(trunc(bTag, 9))}</text>`;
+      if (spec) g += `<text x="${lx - 16}" y="${topY + unitH * 0.86}" font-size="5.8" font-weight="700" fill="#475569" text-anchor="end">${escSvg(trunc(spec, 11))}</text>`;
     }
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   if (bType === 'THERMAL') {
@@ -13651,7 +13658,7 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
       g += `<path d="M ${px} ${topY} L ${px - 4.2} ${topY} L ${px - 4.2} ${topY + unitH * 0.62} L ${px} ${topY + unitH * 0.62} L ${px} ${botY}" fill="none" stroke="#000" stroke-width="1.25"/>`;
     });
     g += `<text x="${targets[0] - 7}" y="${topY + unitH * 0.65}" font-size="7.2" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(trunc(bTag, 8))}</text>`;
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   if (bType === 'SWITCH') {
@@ -13660,7 +13667,7 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
       g += `<line x1="${px}" y1="${botY}" x2="${px - 6}" y2="${topY + 1.5}" stroke="#000" stroke-width="1.45"/>`;
     });
     g += `<text x="${targets[0] - 8}" y="${topY + unitH * 0.6}" font-size="7.2" font-weight="800" fill="#0f172a" text-anchor="end">${escSvg(trunc(bTag, 8))}</text>`;
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   if (bType === 'FUSE_FU') {
@@ -13672,7 +13679,7 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
       g += `<line x1="${px}" y1="${topY + 2}" x2="${px}" y2="${botY - 2}" stroke="#0f172a" stroke-width="1.05"/>`;
     });
     g += `<text x="${targets[0] - 6}" y="${topY + unitH * 0.62}" font-size="7.2" font-weight="900" fill="#0f172a" text-anchor="end">${escSvg(bTag)}</text>`;
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   if (bType === 'METER') {
@@ -13681,20 +13688,22 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
     g += `<rect x="${bx}" y="${topY}" width="${boxW}" height="${unitH}" fill="#fff" stroke="#000" stroke-width="1.25"/>`;
     g += `<text x="${bx + boxW / 2}" y="${topY + unitH * 0.68}" font-size="7.4" font-weight="800" text-anchor="middle">kWh</text>`;
     g += `<text x="${bx - 3}" y="${topY + unitH * 0.6}" font-size="6.9" font-weight="700" fill="#0369a1" text-anchor="end">${escSvg(trunc(bTag, 8))}</text>`;
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   if (bType === 'TRAFO') {
     const midY = topY + unitH * 0.5;
-    g += `<line x1="${cx}" y1="${topY}" x2="${cx}" y2="${midY - 4}" stroke="#0f172a" stroke-width="1.2"/>`;
-    g += `<path d="M ${cx - 8} ${midY - 4} q 2 3.8 4 0 q 2 3.8 4 0 q 2 3.8 4 0 q 2 3.8 4 0" fill="none" stroke="#0f172a" stroke-width="1.3"/>`;
-    g += `<line x1="${cx - 9}" y1="${midY}" x2="${cx + 9}" y2="${midY}" stroke="#0f172a" stroke-width="1.15"/>`;
-    g += `<line x1="${cx - 9}" y1="${midY + 2}" x2="${cx + 9}" y2="${midY + 2}" stroke="#0f172a" stroke-width="1.15"/>`;
-    g += `<path d="M ${cx - 8} ${midY + 6} q 2 -3.8 4 0 q 2 -3.8 4 0 q 2 -3.8 4 0 q 2 -3.8 4 0" fill="none" stroke="#b45309" stroke-width="1.3"/>`;
-    g += `<line x1="${cx}" y1="${midY + 6}" x2="${cx}" y2="${botY}" stroke="#b45309" stroke-width="1.35"/>`;
-    g += `<text x="${cx - 11}" y="${midY}" font-size="7.3" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(bTag)}</text>`;
-    if (spec) g += `<text x="${cx - 11}" y="${midY + 7.5}" font-size="5.8" font-weight="800" fill="#475569" text-anchor="end">${escSvg(spec)}</text>`;
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: false };
+    g += `<line x1="${cx}" y1="${topY}" x2="${cx}" y2="${midY - 4.5}" stroke="#0f172a" stroke-width="1.25"/>`;
+    g += `<path d="M ${cx - 8} ${midY - 4.5} q 2 3.8 4 0 q 2 3.8 4 0 q 2 3.8 4 0 q 2 3.8 4 0" fill="none" stroke="#0f172a" stroke-width="1.35"/>`;
+    g += `<line x1="${cx - 9.5}" y1="${midY - 0.5}" x2="${cx + 9.5}" y2="${midY - 0.5}" stroke="#0f172a" stroke-width="1.2"/>`;
+    g += `<line x1="${cx - 9.5}" y1="${midY + 2}" x2="${cx + 9.5}" y2="${midY + 2}" stroke="#0f172a" stroke-width="1.2"/>`;
+    g += `<path d="M ${cx - 8} ${midY + 6} q 2 -3.8 4 0 q 2 -3.8 4 0 q 2 -3.8 4 0 q 2 -3.8 4 0" fill="none" stroke="#b45309" stroke-width="1.35"/>`;
+    if (!(isLastSlot && hideBottomTerms)) {
+      g += `<line x1="${cx}" y1="${midY + 6}" x2="${cx}" y2="${botY}" stroke="#b45309" stroke-width="1.35"/>`;
+    }
+    g += `<text x="${cx - 12}" y="${midY - 1}" font-size="7.5" font-weight="900" fill="#6d28d9" text-anchor="end">${escSvg(bTag)}</text>`;
+    g += `<text x="${cx - 12}" y="${midY + 7.5}" font-size="6.0" font-weight="800" fill="#475569" text-anchor="end">${escSvg(spec || '230/24V~')}</text>`;
+    return { svg: g, nextY: isLastSlot && hideBottomTerms ? (midY + 6) : botY, stopsHere: false };
   }
 
   if (bType === 'PSU_24V') {
@@ -13709,7 +13718,7 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
     g += `<text x="${cx + 4}" y="${topY + unitH * 0.88}" font-size="7.0" font-weight="900" fill="#c2410c">=</text>`;
     g += `<text x="${leftLabelX}" y="${topY + unitH * 0.46}" font-size="7.4" font-weight="900" fill="#0284c7" text-anchor="end">${escSvg(bTag)}</text>`;
     g += `<text x="${leftLabelX}" y="${topY + unitH * 0.84}" font-size="5.8" font-weight="800" fill="#b91c1c" text-anchor="end">${escSvg(spec || '24V DC')}</text>`;
-    return { svg: g, nextY: botY, stopsHere: false, usedReturnN: Boolean(isLastSlot && hideBottomTerms) };
+    return { svg: g, nextY: botY, stopsHere: false };
   }
 
   // TIME_RELAY (-KT) alebo AUX_RELAY (-KA)
@@ -13726,38 +13735,45 @@ function hcDrawSingleChainUnitSvg(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNW
   }
   g += `<text x="${cx + (isKt ? 4 : 0)}" y="${topY + unitH * 0.5}" font-size="6.9" font-weight="900" fill="#0f172a" text-anchor="middle">${escSvg(bTag)}</text>`;
   g += `<text x="${cx + (isKt ? 4 : 0)}" y="${topY + unitH * 0.86}" font-size="5.6" font-weight="800" fill="#b45309" text-anchor="middle">${escSvg(trunc(spec || (isKt ? 'KT' : 'KA'), 8))}</text>`;
-  return { svg: g, nextY: botY, stopsHere: false, usedReturnN: Boolean(isLastSlot && hideBottomTerms) };
+  return { svg: g, nextY: botY, stopsHere: false };
 }
 
-/* Prekrytie kreslenia silového stĺpca, ak používa 3..10 prvkov alebo cievku COIL_KM */
+/* Prekrytie kreslenia silového stĺpca pre VŠETKY stĺpce s podradenými prvkami (1..10):
+   Kľúčová oprava: vymaže aj dočasné _realSlot2 / _realSlot3 z Modulu 18, takže Modul 19 už nikdy nenakreslí duplikát! */
 function hcWrapMultiSlotColumnDrawer(origFn, is3PMode) {
   return function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
     const allSlots = hcGetPowerChainArray(it).filter(s => s && s.type);
-    const needsMultiEngine = allSlots.length > 2 || allSlots.some(s => s.type === 'COIL_KM');
-    if (!needsMultiEngine || ['RCD', 'RCD_2P_RENDER', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'FUSE_GPV'].includes(it.kind)) {
+    if (allSlots.length === 0 || ['RCD', 'RCD_2P_RENDER', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'FUSE_GPV'].includes(it.kind)) {
       return origFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
     }
 
-    // Nechaj predošlý čistý engine vykresliť horný prístroj (Slot 1) + prípadné spodné svorky -X bez slotov, a my medzi ne presne vložíme 1..10 prvkov!
-    const savedS2 = it.slot2, savedS3 = it.slot3, savedChain = it.chainSlots;
     const fullLay = layoutMemo[it.id] || window.computeColumnVerticalLayout(it, sheet, rcdBusMap, layoutMemo);
     const hideBot = !window.hasBottomTerminalOutput(it, sheet);
 
-    it.slot2 = ''; it.slot3 = ''; it.chainSlots = [];
+    // KĽÚČOVÁ OPRAVA PROTI ZVOJOVANIU: dočasne vyčisti slot2, slot3, _realSlot2, _realSlot3 aj chainSlots!
+    const savedS2 = it.slot2, savedS3 = it.slot3, savedRS2 = it._realSlot2, savedRS3 = it._realSlot3, savedChain = it.chainSlots;
+    const savedBotMode = it.bottomMode;
+    it.slot2 = ''; it.slot3 = '';
+    delete it._realSlot2; delete it._realSlot3;
+    it.chainSlots = [];
+    it._m20HideSlots = true;
+
     let baseColSvg = '';
     try {
-      const savedBotMode = it.bottomMode;
-      it.bottomMode = 'HIDE'; // spodok dokreslíme presne od konca 10-slotového reťazca!
+      it.bottomMode = 'HIDE';
       baseColSvg = origFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, { ...layoutMemo, [it.id]: fullLay }, cols, is1F, earth);
-      it.bottomMode = savedBotMode;
     } finally {
-      it.slot2 = savedS2; it.slot3 = savedS3; it.chainSlots = savedChain;
+      delete it._m20HideSlots;
+      it.bottomMode = savedBotMode;
+      it.slot2 = savedS2; it.slot3 = savedS3;
+      if (savedRS2 !== undefined) it._realSlot2 = savedRS2;
+      if (savedRS3 !== undefined) it._realSlot3 = savedRS3;
+      it.chainSlots = savedChain;
     }
 
     const splitIdx = typeof getSheetPenSplitIndex === 'function' ? getSheetPenSplitIndex(sheet) : -1;
     const zoneEarth = (earth === 'TN-C-S' && splitIdx >= 0 && myIdx < splitIdx) ? 'TN-C' : earth;
 
-    // Získaj chránený potenciál N (z FI alebo hlavnej N)
     const root = typeof getChainRootItem === 'function' ? getChainRootItem(it, sheet) : it;
     const rcd2p = it._rcd2pParent || root?._rcd2pParent ||
       ((it.parentRcdId || root?.parentRcdId) ? sheet.items.find(x => (x.id === it.parentRcdId || x.id === root?.parentRcdId) && (x.kind === 'RCD_2P_RENDER' || (x.kind === 'RCD' && countPolesNum(x.poles) <= 2))) : null);
@@ -13769,7 +13785,11 @@ function hcWrapMultiSlotColumnDrawer(origFn, is3PMode) {
     const sc = hcCalcChainScaleAndLayout(it, fullLay.devTopY, h1, hasPar);
 
     const phasePoles = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? [...it.phases] : ['L1', 'L2', 'L3']);
-    const hasNWire = zoneEarth !== 'TN-C' && zoneEarth !== 'IT' && Boolean(it.hasN) && !['MPCB', 'THERMAL_ONLY'].includes(it.kind);
+    const phaseCnt = is1F ? 1 : phasePoles.length;
+    const hasNWire = zoneEarth !== 'TN-C' && zoneEarth !== 'IT' && Boolean(it.hasN) &&
+      !['MPCB', 'THERMAL_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind) &&
+      !(it.tapAfterBreakerOnly && hideBot);
+
     const spacing = 12;
     const mainCount3P = phasePoles.length + (hasNWire ? 1 : 0);
     const startX3P = Math.round((xMid - ((mainCount3P - 1) * spacing) / 2) * 10) / 10;
@@ -13798,7 +13818,6 @@ function hcWrapMultiSlotColumnDrawer(origFn, is3PMode) {
       if (drawn.stopsHere) stoppedByCoilOrFeed = true;
     });
 
-    // Ak sú spodné svorky -X zapnuté (nie sme ukončení cievkou / vývodom do ovládania), dotiahni L, N a PE na -X!
     if (!hideBot && !stoppedByCoilOrFeed) {
       const pColOf = (p) => p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
       if (is3PMode) {
@@ -13807,8 +13826,10 @@ function hcWrapMultiSlotColumnDrawer(origFn, is3PMode) {
           extra += `<circle cx="${phaseXs[idx]}" cy="473" r="2.8" fill="#fff" stroke="${pColOf(p)}" stroke-width="1.2"/>`;
         });
         if (hasNWire && nx3P) {
-          const nTop = it.kind === 'RCBO' ? (fullLay.devTopY + 50) : tapNY;
-          if (it.kind !== 'RCBO') extra += `<circle cx="${nx3P}" cy="${tapNY}" r="2.8" fill="${cols.COL_N}"/>`;
+          const topDevSwitchedN = it.kind === 'RCBO' || ((it.kind === 'MCB' || it.kind === 'MAIN_SW' || it.kind === 'CHANGEOVER_102') &&
+            (String(it.poles || '').includes('N') || String(it.poles || '').startsWith('2P') || String(it.poles || '').startsWith('4P')));
+          const nTop = topDevSwitchedN ? fullLay.afterSlot1Y : tapNY;
+          if (!topDevSwitchedN) extra += `<circle cx="${nx3P}" cy="${tapNY}" r="2.8" fill="${cols.COL_N}"/>`;
           extra += `<line x1="${nx3P}" y1="${nTop}" x2="${nx3P}" y2="470" stroke="${cols.COL_N}" stroke-width="1.4"/>`;
           extra += `<circle cx="${nx3P}" cy="473" r="2.8" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.2"/>`;
         }
@@ -13821,9 +13842,12 @@ function hcWrapMultiSlotColumnDrawer(origFn, is3PMode) {
         extra += drawBottomLoad3P(it, phaseXs[0], 12, phasePoles, pex3P, it.hasPE);
       } else {
         extra += `<line x1="${lx1P}" y1="${curY}" x2="${lx1P}" y2="470" stroke="${cols.COL_L1}" stroke-width="1.5"/>`;
+        if (!is1F && phaseCnt >= 2 && typeof window.drawNormSlashMarkSvg === 'function') {
+          extra += window.drawNormSlashMarkSvg(lx1P, 446, phaseCnt, '', '#0f172a');
+        }
         extra += `<circle cx="${lx1P}" cy="474" r="3.2" fill="#fff" stroke="#000" stroke-width="1.3"/>`;
         if (hasNWire) {
-          const nTop = it.kind === 'RCBO' ? (fullLay.devTopY + 50) : tapNY;
+          const nTop = it.kind === 'RCBO' ? fullLay.afterSlot1Y : tapNY;
           if (it.kind !== 'RCBO') extra += `<circle cx="${nx1P}" cy="${tapNY}" r="3.0" fill="${cols.COL_N}"/>`;
           extra += `<line x1="${nx1P}" y1="${nTop}" x2="${nx1P}" y2="470" stroke="${cols.COL_N}" stroke-width="1.4"/>`;
           extra += `<circle cx="${nx1P}" cy="474" r="3.2" fill="#fff" stroke="${cols.COL_N}" stroke-width="1.3"/>`;
@@ -13849,15 +13873,14 @@ window.drawFeederColumn3P = hcWrapMultiSlotColumnDrawer(window.drawFeederColumn3
    3. PREKLIK ZO SILOVÉHO PRVKU (KT5 / KA1 / G1 / FA6) PRIAMO DO OVLÁDACEJ SCHÉMY
 ============================================================================ */
 function hcJumpToControlFromPowerItem(itemId) {
-  let ownerSheet = null, ownerItem = null;
+  let ownerItem = null;
   for (const s of (project.sheets || [])) {
     if (hcIsControlSheet(s)) continue;
     const f = (s.items || []).find(x => x.id === itemId);
-    if (f) { ownerSheet = s; ownerItem = f; break; }
+    if (f) { ownerItem = f; break; }
   }
   if (!ownerItem) return;
 
-  // Nájdi existujúci Ovládací list alebo vytvor nový
   let ctrlSheet = (project.sheets || []).find(s => hcIsControlSheet(s));
   if (!ctrlSheet) {
     hcCreateControlSheet();
@@ -13866,12 +13889,10 @@ function hcJumpToControlFromPowerItem(itemId) {
     project.activeTab = ctrlSheet.id;
   }
 
-  // Zisti, aké ovládacie prvky má tento silový stĺpec pod sebou (napr. G1, KA1, KT5)
   const slots = hcGetPowerChainArray(ownerItem).filter(s => s && s.type);
   const has24PsuOrTrafo = slots.find(s => s.type === 'PSU_24V' || s.type === 'TRAFO');
   const relaySlot = slots.find(s => s.type === 'TIME_RELAY' || s.type === 'AUX_RELAY');
 
-  // Ak ešte v tomto ovládacom liste neexistuje stĺpec pre tento prvok, predpriprav ho jedným klikom
   const checkTag = relaySlot ? hcNormTag(relaySlot.tag) : hcNormTag(ownerItem.tag);
   const alreadyHasRung = (ctrlSheet.ctrlRungs || []).some(r =>
     hcNormTag(r.sourceTag) === checkTag ||
@@ -13919,11 +13940,7 @@ function hcJumpToControlFromPowerItem(itemId) {
 }
 
 /* ============================================================================
-   4. VYLEPŠENÁ OVLÁDACIA SCHÉMA:
-      - Až 10 kontaktov/prvkov pod sebou v ceste (bez straty kurzora pri písaní!)
-      - Priama voľba napätia stĺpca: 230V AC / 24V DC / 24V AC (trafo)
-      - Viac nadväzujúcich cievok naraz na spodku cesty (+ Ďalšie zariadenie vedľa)
-      - Tlačidlo "⛓️ Naviazať ďalší stĺpec z tohto prvku" (napr. KA1 -> KT1 -> KT2 -> KM3)
+   4. VYLEPŠENÁ OVLÁDACIA SCHÉMA (230V / 24V, 10 KONTAKTOV, PARALELNÉ CIEVKY)
 ============================================================================ */
 window.hcAddRungContact = function(rungId) {
   const sh = getActiveSheet();
@@ -13940,7 +13957,6 @@ window.hcAddRungContact = function(rungId) {
   renderCanvas();
 };
 
-// Oprava straty fokusu pri písaní textu (renderInspector volaj iba pri zmene selectu type, NIE pri každom písmene!)
 window.hcUpdateRungContact = function(rungId, cIdx, key, val) {
   const sh = getActiveSheet();
   const r = sh?.ctrlRungs?.find(x => x.id === rungId);
@@ -13968,7 +13984,7 @@ function hcAddExtraTargetToRung(rungId) {
   const r = sh?.ctrlRungs?.find(x => x.id === rungId);
   if (!r) return;
   if (!Array.isArray(r.extraTargets)) r.extraTargets = [];
-  if (r.extraTargets.length >= 3) return alert('V jednom stĺpci sú povolené max. 4 paralelné cievky/výstupy naraz (pre ďalšie použi tlačidlo Naviazať ďalší stĺpec).');
+  if (r.extraTargets.length >= 3) return alert('V jednom stĺpci sú povolené max. 4 paralelné cievky naraz.');
   r.extraTargets.push({ kind: 'CONTACTOR', tag: `KM${r.extraTargets.length + 2}` });
   saveLocal();
   renderInspector();
@@ -13995,7 +14011,6 @@ function hcRemoveExtraTarget(rungId, idx) {
   renderCanvas();
 }
 
-/* Jedným klikom vytvorí nadväzujúci stĺpec, ktorý je spínaný kontaktom práve zopnutého relé/stýkača (alebo z uzla)! */
 function hcChainNextRungFromCurrent(rungId, mode) {
   const sh = getActiveSheet();
   if (!hcIsControlSheet(sh)) return;
@@ -14059,7 +14074,6 @@ function hcSetRungVoltageMode(rungId, vMode) {
     }
     r.wireSpec = 'CYA 1,0 čierna';
   }
-  // Ak má cieľové relé záznam v ctrlDevices, zosynchronizuj aj jeho napätie cievky
   const dev = hcFindControlDeviceMeta(r.targetTag, project);
   if (dev) {
     dev.coilVoltage = vMode === '24V_DC' ? '24V DC' : (vMode === '24V_AC' ? '24V AC' : '230V AC');
@@ -14068,10 +14082,8 @@ function hcSetRungVoltageMode(rungId, vMode) {
   renderAll();
 }
 
-/* Prepis vykreslenia Ovládacej schémy s podporou až 10 kontaktov v ceste, 230V/24VDC/24VAC a viacnásobných cievok */
 const _prevCtrlSvgM20 = hcBuildCleanControlSheetSvg;
 window.hcBuildCleanControlSheetSvg = function(sheet, sheetIdx, totalPages, coreSvgBuilder) {
-  // Ak má niektorý stĺpec >4 kontakty, 24V AC z trafa alebo paralelné extraTargets, prispôsob dynamické rozostupy a dokresli extra cievky
   const rungs = sheet.ctrlRungs || [];
   rungs.forEach(r => {
     const dev = hcFindControlDeviceMeta(r.targetTag, project);
@@ -14080,7 +14092,6 @@ window.hcBuildCleanControlSheetSvg = function(sheet, sheetIdx, totalPages, coreS
     }
   });
 
-  // Pre stĺpce s 5..10 kontaktmi použijeme plynulú kompresiu medzier
   const hasDeepChain = rungs.some(r => (r.contacts?.length || 0) > 4 || (r.extraTargets?.length || 0) > 0 || r.voltageMode === '24V_AC');
   let svg = _prevCtrlSvgM20(sheet, sheetIdx, totalPages, coreSvgBuilder);
   if (!hasDeepChain) return svg;
@@ -14103,7 +14114,6 @@ window.hcBuildCleanControlSheetSvg = function(sheet, sheetIdx, totalPages, coreS
     const retCol = is24 ? '#0369a1' : '#1d4ed8';
     const retBusY = is24 ? (uses24 ? yM24 : yN230) : yN230;
 
-    // Vykresli nadväzujúce paralelné cievky/signálky hneď vedľa hlavnej cievky v stĺpci (so spoločným uzlom ● na y=338)
     r.extraTargets.forEach((et, eIdx) => {
       const ex = xMid + (eIdx + 1) * 28;
       const eTag = hcDisplayTag(et.tag || 'KM2');
@@ -14130,9 +14140,7 @@ window.hcBuildCleanControlSheetSvg = function(sheet, sheetIdx, totalPages, coreS
 };
 
 /* ============================================================================
-   5. PRAVÝ PANEL (PRVOK / CESTA):
-      - Na Silovom liste: nahradí starý 2-slotový box za 10-slotový skladač + vypínač svoriek -X + preklik do Ovládania
-      - Na Ovládacom liste: doplní prepínač 230V AC / 24V DC / 24V AC, paralelné cievky a tlačidlo Nadviazať ďalší stĺpec
+   5. PRAVÝ PANEL (PRVOK / CESTA) — 10-SLOTOVÝ SKLADAČ + OVLÁDACIE NÁSTROJE
 ============================================================================ */
 const _prevInspectorM20 = renderInspector;
 renderInspector = function() {
@@ -14144,12 +14152,10 @@ renderInspector = function() {
   const isDocTab = ['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'manual_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab);
   if (isDocTab) return;
 
-  // --- A) DOPLNENIE OVLÁDACIEHO LISTU (Napätie 24V/230V + Viac cievok + Naviazanie ďalšieho stĺpca) ---
   if (hcIsControlSheet(sh)) {
     const r = (sh.ctrlRungs || []).find(x => x.id === hcSelectedRungId);
     if (!r) return;
 
-    // 1. Prepínač napätia cesty (230V AC vs 24V DC vs 24V AC z trafa)
     const firstSub = editBox.querySelector('.hc-u18-sub');
     if (firstSub && !document.getElementById('hcM20VoltPicker')) {
       const curV = r.voltageMode || ((r.sourceType === 'EPS_24V' || r.sourceType === 'G1_24V') ? '24V_DC' : '230V_AC');
@@ -14164,7 +14170,6 @@ renderInspector = function() {
       firstSub.insertBefore(vBar, firstSub.firstChild);
     }
 
-    // 2. Rýchly výber existujúcich značiek zo silovej aj ovládacej schémy (datalist, aby si nemusel len písať ručne)
     if (!document.getElementById('hcAllKnownTagsList')) {
       const pRefs = hcCollectPowerReferences(project);
       const allCtrlDevs = (project.sheets || []).filter(hcIsControlSheet).flatMap(s => s.ctrlDevices || []);
@@ -14173,7 +14178,7 @@ renderInspector = function() {
         ...pRefs.contactors.map(c => c.rawTag),
         ...(pRefs.timeRelays || []).map(t => t.tag),
         ...(pRefs.auxRelays || []).map(a => a.tag),
-        'KA1', 'KT1', 'KT2', 'KT3', 'KT4', 'KT5', 'KM1', 'KM2', 'KM3', 'KM4', 'KM5', 'SB1', 'SB2', 'FR1'
+        'KA1', 'KA2', 'KT1', 'KT2', 'KT3', 'KT4', 'KT5', 'KM1', 'KM2', 'KM3', 'KM4', 'KM5', 'SB1', 'SB2', 'FR1'
       ]);
       const dl = document.createElement('datalist');
       dl.id = 'hcAllKnownTagsList';
@@ -14184,7 +14189,6 @@ renderInspector = function() {
       });
     }
 
-    // 3. Paralelné cievky v tom istom stĺpci + tlačidlá "Naviazať ďalší stĺpec"
     const ctrlCard = editBox.querySelector('.hc-u18-ctrl-card');
     if (ctrlCard && !document.getElementById('hcM20ChainTools')) {
       const extras = Array.isArray(r.extraTargets) ? r.extraTargets : [];
@@ -14210,10 +14214,10 @@ renderInspector = function() {
           </div>
         `).join('')}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px;">
-          <button type="button" class="btn btn-success" style="justify-content:center;font-size:10px;padding:5px;" onclick="hcChainNextRungFromCurrent('${escAttr(r.id)}','BY_CONTACT')" title="Vytvorí vedľa nový stĺpec spínaný kontaktom ${escAttr(r.targetTag || 'KT')}">
+          <button type="button" class="btn btn-success" style="justify-content:center;font-size:10px;padding:5px;" onclick="hcChainNextRungFromCurrent('${escAttr(r.id)}','BY_CONTACT')">
             ⛓️ Kontakt ${esc(r.targetTag || 'KT')} → ďalší prvok
           </button>
-          <button type="button" class="btn" style="justify-content:center;font-size:10px;padding:5px;border-color:#38bdf8;color:#bae6fd;" onclick="hcChainNextRungFromCurrent('${escAttr(r.id)}','FROM_NODE')" title="Odbočí z uzla tohto stĺpca do vedľajšieho stĺpca">
+          <button type="button" class="btn" style="justify-content:center;font-size:10px;padding:5px;border-color:#38bdf8;color:#bae6fd;" onclick="hcChainNextRungFromCurrent('${escAttr(r.id)}','FROM_NODE')">
             ↳ Odbočiť uzol vedľa
           </button>
         </div>
@@ -14223,7 +14227,6 @@ renderInspector = function() {
     return;
   }
 
-  // --- B) NAHRADENIE 2-SLOTOVÉHO BOXU NA SILOVOM LISTE ZA PLNOHODNOTNÝ 10-PRVKOVÝ SKLADAČ ---
   const found = findSelectedItem();
   if (!found || found.item.isIncoming) return;
   const it = found.item;
@@ -14252,8 +14255,8 @@ renderInspector = function() {
         ${blockOptsHtml(sObj.type)}
       </select>
       <div style="display:grid;grid-template-columns:1fr 1.2fr;gap:5px;">
-        <input type="text" value="${escAttr(sObj.tag || '')}" oninput="hcUpdatePowerSlotRow(${idx},'tag',this.value)" placeholder="Označenie (napr. G1, -KT5)" style="padding:4px 6px;background:#1e293b;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.8px;font-weight:800;" />
-        <input type="text" value="${escAttr(sObj.spec || '')}" oninput="hcUpdatePowerSlotRow(${idx},'spec',this.value)" placeholder="24V DC / 230V AC / 5 s..." style="padding:4px 6px;background:#1e293b;color:#86efac;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
+        <input type="text" value="${escAttr(sObj.tag || '')}" oninput="hcUpdatePowerSlotRow(${idx},'tag',this.value)" placeholder="Označenie (napr. -TR1, -KA2)" style="padding:4px 6px;background:#1e293b;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.8px;font-weight:800;" />
+        <input type="text" value="${escAttr(sObj.spec || '')}" oninput="hcUpdatePowerSlotRow(${idx},'spec',this.value)" placeholder="230/24V~ / 24V DC / 10 s..." style="padding:4px 6px;background:#1e293b;color:#86efac;border:1px solid #475569;border-radius:4px;font-size:10.5px;" />
       </div>
     </div>
   `).join('');
@@ -14266,9 +14269,8 @@ renderInspector = function() {
       </button>
     </div>
 
-    ${rowsHtml || `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:6px;">Žiadny podradený prvok v stĺpci — klikni na „+ Pridať prvok nižšie“ (môžeš naskladať až 10 prvkov: Trafo, G1, KT, KA, Stýkač, Cievku A1/A2...).</div>`}
+    ${rowsHtml || `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:6px;">Žiadny podradený prvok v stĺpci — klikni na „+ Pridať prvok nižšie“ (až 10 prvkov pod sebou: Trafo, G1, KT, KA, Stýkač, Cievku A1/A2...).</div>`}
 
-    <!-- PRIAMY 1-KLIK PREPÍNAČ SPODNÝCH SVORIEK (napr. -X12 netreba!) -->
     <label class="hc-m20-term-toggle">
       <span><strong>🔩 Vykresliť spodné výstupné svorky (${esc(it.term || '-X')})</strong><br/><span style="font-size:9.5px;color:#cbd5e1;">Odškrtni, ak cesta končí v rozvádzači (napr. na cievke KM, zdroji G1 alebo relé KT/KA)</span></span>
       <input type="checkbox" ${showBotNow ? 'checked' : ''} onchange="hcToggleBottomTerminalsDirect(this.checked)" style="width:18px;height:18px;accent-color:#f59e0b;" />
