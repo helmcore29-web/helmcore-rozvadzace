@@ -14303,6 +14303,339 @@ if (typeof project !== 'undefined' && Array.isArray(project?.sheets)) {
     renderAll();
   }
 }
+/* ============================================================================
+   21. MODUL: KOMBINOVATEĽNÉ VEDĽAJŠIE STĹPCE SPOD 1 ISTIČA (VIAC VETIEV VEDĽA SEBA)
+       - Voľba pre každú vedľajšiu vetvu zvlášť:
+         A) ⬇️ SAMOSTATNE NA SVORKY (-X) — bez spodného uzla (2 napájania: Otváranie / Zatváranie)
+         B) 🔗 SPOJIŤ DOLE DO UZLA — klasický 3F reverz na spoločný motor / vývod
+       - Podpora 2., 3., 4. vedľajšieho stĺpca z jedného ističa + voľba vlastného N a PE na svorke
+============================================================================ */
+(function initModule21FlexibleParallelBranches() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.1 (Kombinovateľné vetvy: Svorky / Uzol)';
+
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-m21-branch-item {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 7px 8px;
+      margin-top: 6px;
+    }
+    .hc-m21-mode-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+      margin-top: 5px;
+    }
+    .hc-m21-mode-btn {
+      padding: 5px 6px;
+      border-radius: 5px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #cbd5e1;
+      font-size: 10.2px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+      line-height: 1.25;
+    }
+    .hc-m21-mode-btn.active-sep {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #ffffff;
+    }
+    .hc-m21-mode-btn.active-join {
+      background: #b45309;
+      border-color: #f59e0b;
+      color: #ffffff;
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+/* Nájde koreňový istič pre paralelnú skupinu vedľa seba */
+function hcGetParallelMasterItem(it, sheet) {
+  if (!it || !sheet) return null;
+  if (!it.tapAfterBreakerOnly || !it.parentFeederId) return it;
+  let cur = it;
+  const seen = new Set();
+  while (cur && cur.tapAfterBreakerOnly && cur.parentFeederId && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    const p = (sheet.items || []).find(x => x.id === cur.parentFeederId);
+    if (!p) break;
+    cur = p;
+  }
+  return cur || it;
+}
+
+/* Vráti všetky vedľajšie paralelné stĺpce zavesené pod daným hlavným ističom */
+function hcGetParallelSiblings(masterItem, sheet) {
+  if (!masterItem || !sheet) return [];
+  return (sheet.items || []).filter(x => x.id !== masterItem.id && x.tapAfterBreakerOnly && x.parentFeederId === masterItem.id);
+}
+
+/* Vytvorí ďalší vedľajší stĺpec spod hlavného ističa (môžeš volať opakovane pre 2., 3., 4. vetvu vedľa seba!)
+   mode: 'SEPARATE' (samostatne dole na vlastné svorky -X bez spodného uzla) | 'JOIN' (spojiť dole do uzla vľavo) */
+window.hcAddSideBranchWithMode = function(mode) {
+  const found = findSelectedItem();
+  if (!found || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(found.sheet))) return;
+  const sh = found.sheet;
+  if (sh.items.length >= 10) {
+    return alert('Tento list má už plných 10 stĺpcov. Klikni hore na "+ Ďalší list" alebo uvoľni stĺpec.');
+  }
+
+  const master = hcGetParallelMasterItem(found.item, sh);
+  if (!master) return;
+  const masterIdx = sh.items.findIndex(x => x.id === master.id);
+  if (masterIdx < 0) return;
+
+  // Zabezpeč, aby hlavný stĺpec mal v sebe aspoň 1. stýkač (ak ešte nemá žiadny podradený prvok)
+  const masterChain = typeof hcGetPowerChainArray === 'function' ? hcGetPowerChainArray(master) : [];
+  if (masterChain.length === 0 && !master.slot2) {
+    const firstKm = '-KM1';
+    master.slot2 = 'CONTACTOR';
+    master.slot2Tag = firstKm;
+    master.chainSlots = [{ type: 'CONTACTOR', tag: firstKm, spec: '' }];
+  }
+  // Hlavný stĺpec musí mať pri rozdelení dole vždy viditeľné svoje svorky -X
+  if (!master.bottomMode || master.bottomMode === 'HIDE') master.bottomMode = 'AUTO';
+
+  // Nájdi pozíciu hneď napravo za poslednou existujúcou vedľajšou vetvou tohto ističa
+  let insertAfterIdx = masterIdx;
+  sh.items.forEach((x, idx) => {
+    if (x.tapAfterBreakerOnly && x.parentFeederId === master.id && idx > insertAfterIdx) {
+      insertAfterIdx = idx;
+    }
+  });
+
+  const allItems = (project.sheets || []).flatMap(s => s.items || []);
+  const usedTags = new Set();
+  const usedTerms = new Set();
+  const usedMarks = new Set();
+  allItems.forEach(x => {
+    if (x.tag) usedTags.add(String(x.tag).toUpperCase());
+    if (x.slot2Tag) usedTags.add(String(x.slot2Tag).toUpperCase());
+    if (Array.isArray(x.chainSlots)) x.chainSlots.forEach(cs => { if (cs?.tag) usedTags.add(String(cs.tag).toUpperCase()); });
+    if (x.term) usedTerms.add(String(x.term).toUpperCase());
+    if (x.mark) usedMarks.add(String(x.mark).toUpperCase());
+  });
+
+  const baseKmTag = masterChain[0]?.tag || master.slot2Tag || '-KM1';
+  const nextKmTag = typeof bumpIdentifierNumber === 'function' ? bumpIdentifierNumber(baseKmTag, usedTags) : `-KM${sh.items.length + 1}`;
+  const nextTerm  = typeof bumpIdentifierNumber === 'function' ? bumpIdentifierNumber(master.term || `-X${masterIdx + 1}`, usedTerms) : `-X${sh.items.length + 1}`;
+  const nextMark  = typeof bumpIdentifierNumber === 'function' ? bumpIdentifierNumber(master.mark || `W${masterIdx + 1}`, usedMarks) : `W${sh.items.length + 1}`;
+
+  const is3Ph = project.supply.phaseSystem !== '1F_230' && countPolesNum(master.poles) >= 3;
+  const joinBottom = (mode === 'JOIN');
+  const sibCount = hcGetParallelSiblings(master, sh).length;
+
+  const dirLabel = joinBottom
+    ? `${master.circuit || 'MOTOR'} (REVERZ)`
+    : (sibCount === 0 ? `${master.circuit || 'POHON'} — ZATVÁRANIE` : `${master.circuit || 'POHON'} — VETVA ${sibCount + 2}`);
+
+  const newCol = {
+    id: 'c_par_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+    isIncoming: false,
+    parentRcdId: '',
+    parentFeederId: master.id,
+    tapAfterBreakerOnly: true,
+    parJoinLoadToSource: joinBottom,
+    parSwapPhases: Boolean(joinBottom && is3Ph),
+    bottomMode: joinBottom ? 'HIDE' : 'KEEP', // pri samostatnom vývode VŽDY kresli vlastné svorky -X dole!
+    slot2: '', slot2Tag: '', slot3: '', slot3Tag: '', chainSlots: [],
+    loadSym: '',
+    catId: 'CONT-ONLY',
+    brand: master.brand || 'NOARK',
+    customModel: '', customRatingLine: '', customCode: '', customTe: '', customPv: '',
+    kind: 'CONTACTOR_ONLY',
+    tag: nextKmTag,
+    poles: is3Ph ? '3P' : '1P',
+    current: master.current || 10,
+    curve: 'B', rcdType: 'A', sens: '30mA',
+    phases: [...(master.phases || ['L1'])],
+    // Pri samostatnom 2. napájaní (napr. 2x kábel 3x1,5 alebo spoločný 4x1,5) dáme predvolene L+N+PE, ktoré si vie 1 klikom vypnúť na iba L
+    hasN: joinBottom ? false : Boolean(master.hasN),
+    nThroughPole: false,
+    hasPE: joinBottom ? false : Boolean(master.hasPE),
+    term: nextTerm,
+    circuit: dirLabel,
+    cable: master.cable || (is3Ph ? 'CYKY-J 5x1,5' : '1-CHKE-V-J 3x1,5'),
+    mark: nextMark,
+    room: joinBottom ? (master.room || 'MOTOR') : (sibCount === 0 ? 'Zatváranie (2. napájanie)' : `Vetva ${sibCount + 2}`)
+  };
+  newCol.typeLabel = autoModelByBrand(newCol);
+  newCol.rating = formatRatingShort(newCol);
+
+  sh.items.splice(insertAfterIdx + 1, 0, newCol);
+  project.selectedId = newCol.id;
+  saveLocal();
+  renderAll();
+};
+
+/* Prepnutie režimu existujúcej vedľajšej vetvy (aj na diaľku priamo z karty hlavného ističa FAI 2!) */
+window.hcSetBranchOutputMode = function(branchId, joinToLeftNode) {
+  const sh = getActiveSheet();
+  const br = (sh?.items || []).find(x => x.id === branchId);
+  if (!br) return;
+  const master = hcGetParallelMasterItem(br, sh);
+
+  br.parJoinLoadToSource = Boolean(joinToLeftNode);
+  if (joinToLeftNode) {
+    br.bottomMode = 'HIDE';
+  } else {
+    br.bottomMode = 'KEEP';
+    if (!br.term || br.term === '-') {
+      const usedTerms = new Set((project.sheets || []).flatMap(s => (s.items || []).map(x => String(x.term || '').toUpperCase())));
+      br.term = typeof bumpIdentifierNumber === 'function'
+        ? bumpIdentifierNumber(master?.term || '-X10', usedTerms)
+        : `-X${sh.items.indexOf(br) + 1}`;
+    }
+  }
+  saveLocal();
+  renderAll();
+};
+
+/* Prepnutie vodičov na samostatnej svorke vedľajšej vetvy:
+   'FULL' = vlastný kábel L + N + PE (3 krúžky na svorke -X11)
+   'L_ONLY' = iba spínaná fáza L2/Zatváranie do spoločného viacžilového kábla (1 krúžok na svorke -X11, bez N a PE) */
+window.hcSetBranchTerminalWires = function(branchId, wireMode) {
+  const sh = getActiveSheet();
+  const br = (sh?.items || []).find(x => x.id === branchId);
+  if (!br) return;
+  const master = hcGetParallelMasterItem(br, sh);
+  if (wireMode === 'L_ONLY') {
+    br.hasN = false;
+    br.hasPE = false;
+  } else {
+    br.hasN = master ? Boolean(master.hasN) : true;
+    br.hasPE = master ? Boolean(master.hasPE) : true;
+  }
+  saveLocal();
+  renderAll();
+};
+
+window.hcSetBranchPhaseSwap = function(branchId, swapChecked) {
+  const sh = getActiveSheet();
+  const br = (sh?.items || []).find(x => x.id === branchId);
+  if (!br) return;
+  br.parSwapPhases = Boolean(swapChecked);
+  saveLocal();
+  renderAll();
+};
+
+/* Presmeruj aj pôvodné tlačidlo z Modulu 18 na novú funkciu, ak by sa niekde zavolalo */
+window.hcCreateParallelPowerBranch = function() {
+  window.hcAddSideBranchWithMode('SEPARATE');
+};
+
+/* ============================================================================
+   OPRAVA POPISU V HORNOM ZELENOM BOXE + NOVÝ KOMBINOVATEĽNÝ PANEL VEDĽAJŠÍCH VETIEV
+============================================================================ */
+const _prevInspectorM21 = renderInspector;
+renderInspector = function() {
+  _prevInspectorM21();
+
+  const sh = getActiveSheet();
+  const editBox = document.getElementById('rightTabEdit');
+  if (!editBox || !sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+  const isDocTab = ['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'manual_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab);
+  if (isDocTab) return;
+
+  const found = findSelectedItem();
+  if (!found || found.item.isIncoming || ['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY', 'CTRL_CIRCUIT'].includes(found.item.kind)) return;
+
+  const it = found.item;
+  const master = hcGetParallelMasterItem(it, sh);
+  const siblings = hcGetParallelSiblings(master, sh);
+
+  // 1. Oprav klamlivý text v hornej roletke "Automaticky (SKRYTÝ — prúd ide ďalej do -KM 5)", keď je hlavný vývod ZOBRAZENÝ!
+  const showBotMaster = window.hasBottomTerminalOutput(it, sh);
+  editBox.querySelectorAll('.rcd-bus-box select option[value="AUTO"]').forEach(opt => {
+    opt.textContent = showBotMaster
+      ? `✨ Automaticky (ZOBRAZENÝ — vývod na svorky ${it.term || '-X'})`
+      : `✨ Automaticky (SKRYTÝ — vnútorné pokračovanie cesty)`;
+  });
+
+  // 2. Nahraď modrý box #hcParSideBySideBox plne kombinovateľným manažérom vedľajších stĺpcov
+  const parBox = document.getElementById('hcParSideBySideBox');
+  if (!parBox) return;
+
+  const is3FBoard = project.supply.phaseSystem !== '1F_230';
+
+  const renderBranchControlCard = (br, bIdx) => {
+    const isJoined = Boolean(br.parJoinLoadToSource);
+    const isLOnly = !br.hasN && !br.hasPE;
+    const is3PhBr = is3FBoard && countPolesNum(br.poles) >= 3;
+    const isSelected = br.id === it.id;
+
+    return `
+      <div class="hc-m21-branch-item" style="${isSelected ? 'border-color:#38bdf8;' : ''}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span style="font-size:10.8px;font-weight:900;color:#fde047;cursor:pointer;" onclick="selectItem('${escAttr(br.id)}')">
+            ${bIdx + 1}. vedľajšia vetva: <strong>${esc(br.tag)}</strong> ${isSelected ? '(upraviť nižšie)' : '↗'}
+          </span>
+          <span style="font-size:9.8px;color:#94a3b8;">${isJoined ? '🔗 Uzol s ' + esc(master.tag) : '⬇️ Svorky ' + esc(br.term || '-X')}</span>
+        </div>
+
+        <div class="hc-m21-mode-grid">
+          <button type="button" class="hc-m21-mode-btn ${!isJoined ? 'active-sep' : ''}" onclick="hcSetBranchOutputMode('${escAttr(br.id)}', false)">
+            ⬇️ Samostatne na svorky<br/><span style="font-weight:600;font-size:9px;">(2 napájania: Otv./Zat.)</span>
+          </button>
+          <button type="button" class="hc-m21-mode-btn ${isJoined ? 'active-join' : ''}" onclick="hcSetBranchOutputMode('${escAttr(br.id)}', true)">
+            🔗 Spojiť dole do uzla<br/><span style="font-weight:600;font-size:9px;">(spoločný motor vľavo)</span>
+          </button>
+        </div>
+
+        ${!isJoined ? `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:5px;">
+            <button type="button" class="btn ${!isLOnly ? 'btn-primary' : ''}" style="justify-content:center;font-size:9.6px;padding:3px 5px;" onclick="hcSetBranchTerminalWires('${escAttr(br.id)}','FULL')" title="Vlastný kábel 3x1,5 / 5x1,5 (svorka L + N + PE)">
+              🔩 Svorky L + N + PE
+            </button>
+            <button type="button" class="btn ${isLOnly ? 'btn-primary' : ''}" style="justify-content:center;font-size:9.6px;padding:3px 5px;" onclick="hcSetBranchTerminalWires('${escAttr(br.id)}','L_ONLY')" title="Spoločný 4-žilový kábel s ľavým stĺpcom — tu ide na svorku iba druhá spínaná fáza L">
+              ⚡ Iba fáza L (spol. N,PE)
+            </button>
+          </div>
+        ` : (is3PhBr ? `
+          <label style="display:flex;align-items:center;gap:6px;font-size:10.5px;color:#fde68a;margin-top:5px;cursor:pointer;">
+            <input type="checkbox" ${br.parSwapPhases ? 'checked' : ''} onchange="hcSetBranchPhaseSwap('${escAttr(br.id)}', this.checked)" />
+            <span><strong>↻ Reverzácia fáz L1 ↔ L3</strong> pri spojení do uzla</span>
+          </label>
+        ` : '')}
+      </div>
+    `;
+  };
+
+  parBox.innerHTML = `
+    <div style="font-size:10.8px;font-weight:900;color:#38bdf8;margin-bottom:5px;">
+      🔀 VEDĽAJŠIE STĹPCE SPOD ISTIČA ${esc(master.tag)} (KOMBINÁCIA SVORKY / UZOL):
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
+      <button type="button" class="btn btn-primary" style="justify-content:center;font-size:10px;padding:6px 5px;font-weight:800;line-height:1.25;white-space:normal;text-align:center;" onclick="hcAddSideBranchWithMode('SEPARATE')">
+        ➕ Pridať vetvu vedľa<br/>⬇️ SAMOSTATNE NA SVORKY
+      </button>
+      <button type="button" class="btn" style="justify-content:center;font-size:10px;padding:6px 5px;font-weight:800;line-height:1.25;white-space:normal;text-align:center;border-color:#f59e0b;color:#fde68a;" onclick="hcAddSideBranchWithMode('JOIN')">
+        ➕ Pridať vetvu vedľa<br/>🔗 SPOJIŤ DOLE DO UZLA
+      </button>
+    </div>
+
+    <div style="font-size:9.4px;color:#94a3b8;margin-top:4px;line-height:1.35;">
+      Môžeš pridať ľubovoľný počet vedľajších stĺpcov spod <strong>${esc(master.tag)}</strong> a každý z nich kedykoľvek prepnúť medzi vlastnou svorkou (Otváranie / Zatváranie) a spoločným uzlom.
+    </div>
+
+    ${siblings.length > 0 ? `
+      <div style="margin-top:6px;">
+        ${siblings.map((br, idx) => renderBranchControlCard(br, idx)).join('')}
+      </div>
+    ` : ''}
+  `;
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  renderAll();
+}
 </script>
 </body>
 </html>
