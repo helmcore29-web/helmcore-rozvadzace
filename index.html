@@ -16838,6 +16838,488 @@ window.renderInspector = function() {
 if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   renderAll();
 }
+/* ============================================================================
+   26. MODUL: KROK SPÄŤ / DOPREDU (UNDO Ctrl+Z / REDO Ctrl+Y — 60 KROKOV)
+       + VKLADANIE ZABUDNUTÉHO PRVKU PRIAMO "PRED VYBRANÝ" ALEBO "ZA VYBRANÝ" STĹPEC
+       + RÝCHLY SKOK STĹPCA NA POZÍCIU 1..10 & VSUNUTIE MEDZISTĹPCA DO KASKÁDY
+============================================================================ */
+(function initModule26UndoAndSmartInsert() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.6 (Ctrl+Z Krok späť & Vkladanie PRED/ZA stĺpec)';
+
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-undo-grp {
+      display: inline-flex;
+      gap: 3px;
+      background: #0b1120;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 2px;
+    }
+    .hc-undo-btn {
+      padding: 4px 8px;
+      border: none;
+      border-radius: 4px;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .hc-undo-btn:hover:not(:disabled) { background: #0284c7; color: #fff; }
+    .hc-undo-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .hc-ins-mode-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 4px;
+      background: #0b1120;
+      border: 1.5px solid #38bdf8;
+      border-radius: 6px;
+      padding: 5px;
+      margin-bottom: 8px;
+    }
+    .hc-ins-btn {
+      padding: 5px 4px;
+      border-radius: 4px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #cbd5e1;
+      font-size: 9.8px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: center;
+      line-height: 1.2;
+    }
+    .hc-ins-btn.active {
+      background: #0284c7;
+      border-color: #7dd3fc;
+      color: #ffffff;
+    }
+    .hc-ins-btn.active-before {
+      background: #15803d;
+      border-color: #4ade80;
+      color: #ffffff;
+    }
+    .hc-pos-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: #0b1120;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 5px 8px;
+      margin-bottom: 7px;
+      font-size: 10.5px;
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+/* ============================================================================
+   1. HISTÓRIA ZMIEN (UNDO / REDO — AŽ 60 KROKOV AUTOMATICKY PRI KAŽDOM saveLocal)
+============================================================================ */
+window.hcUndoStack = [];
+window.hcRedoStack = [];
+window.hcIsRestoringHistory = false;
+window.hcInsertPositionMode = 'END'; // 'BEFORE' | 'AFTER' | 'END'
+let _hcLastSnapshotJson = '';
+let _hcTypingDebounceTimer = null;
+
+function hcMakeCleanSnapshotStr(projObj) {
+  if (!projObj) return '';
+  return JSON.stringify(projObj, (key, val) => {
+    // Vynechaj dočasné vykresľovacie pomocné polia začínajúce podčiarkovníkom
+    if (key && key.startsWith('_')) return undefined;
+    return val;
+  });
+}
+
+function hcUpdateUndoButtonsUi() {
+  const uBtn = document.getElementById('hcBtnUndoTop');
+  const rBtn = document.getElementById('hcBtnRedoTop');
+  const canUndo = window.hcUndoStack.length > 1;
+  const canRedo = window.hcRedoStack.length > 0;
+  if (uBtn) {
+    uBtn.disabled = !canUndo;
+    uBtn.title = canUndo
+      ? `Krok späť — Ctrl+Z (dostupných ${window.hcUndoStack.length - 1} krokov)`
+      : 'Žiadny starší krok v histórii';
+    const cntSpan = uBtn.querySelector('.hc-u-cnt');
+    if (cntSpan) cntSpan.textContent = canUndo ? `(${window.hcUndoStack.length - 1})` : '';
+  }
+  if (rBtn) {
+    rBtn.disabled = !canRedo;
+    rBtn.title = canRedo
+      ? `Vrátiť dopredu — Ctrl+Y (dostupných ${window.hcRedoStack.length} krokov)`
+      : 'Žiadny krok dopredu';
+  }
+}
+
+function hcRecordHistorySnapshot(immediate = true) {
+  if (window.hcIsRestoringHistory || typeof project === 'undefined' || !project) return;
+
+  const commitSnap = () => {
+    if (window.hcIsRestoringHistory) return;
+    const snap = hcMakeCleanSnapshotStr(project);
+    if (!snap || snap === _hcLastSnapshotJson) return;
+    _hcLastSnapshotJson = snap;
+    window.hcUndoStack.push(snap);
+    if (window.hcUndoStack.length > 61) window.hcUndoStack.shift();
+    window.hcRedoStack = [];
+    hcUpdateUndoButtonsUi();
+  };
+
+  if (immediate) {
+    if (_hcTypingDebounceTimer) { clearTimeout(_hcTypingDebounceTimer); _hcTypingDebounceTimer = null; }
+    commitSnap();
+  } else {
+    // Pri rýchlom písaní písmen do textového poľa zluč stlačenia kláves do 1 kroku po 450 ms
+    if (_hcTypingDebounceTimer) clearTimeout(_hcTypingDebounceTimer);
+    _hcTypingDebounceTimer = setTimeout(commitSnap, 450);
+  }
+}
+
+window.hcUndoStep = function() {
+  if (_hcTypingDebounceTimer) {
+    clearTimeout(_hcTypingDebounceTimer);
+    _hcTypingDebounceTimer = null;
+    hcRecordHistorySnapshot(true);
+  }
+  if (window.hcUndoStack.length <= 1) return;
+
+  window.hcIsRestoringHistory = true;
+  try {
+    const currentSnap = window.hcUndoStack.pop();
+    window.hcRedoStack.push(currentSnap);
+    const prevSnap = window.hcUndoStack[window.hcUndoStack.length - 1];
+    _hcLastSnapshotJson = prevSnap;
+    project = JSON.parse(prevSnap);
+    localStorage.setItem('hc_cad_v12', prevSnap);
+    renderAll();
+  } finally {
+    window.hcIsRestoringHistory = false;
+    hcUpdateUndoButtonsUi();
+  }
+};
+
+window.hcRedoStep = function() {
+  if (window.hcRedoStack.length === 0) return;
+  window.hcIsRestoringHistory = true;
+  try {
+    const nextSnap = window.hcRedoStack.pop();
+    window.hcUndoStack.push(nextSnap);
+    _hcLastSnapshotJson = nextSnap;
+    project = JSON.parse(nextSnap);
+    localStorage.setItem('hc_cad_v12', nextSnap);
+    renderAll();
+  } finally {
+    window.hcIsRestoringHistory = false;
+    hcUpdateUndoButtonsUi();
+  }
+};
+
+// Napojenie histórie priamo na saveLocal() — zachytí 100 % všetkých akcií v programe!
+const _origSaveLocalM26 = window.saveLocal;
+window.saveLocal = function() {
+  _origSaveLocalM26();
+  if (window.hcIsRestoringHistory) return;
+  const activeEl = document.activeElement;
+  const isTypingText = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+    !['checkbox', 'radio', 'button'].includes(activeEl.type);
+  hcRecordHistorySnapshot(!isTypingText);
+};
+
+// Globálne klávesové skratky Ctrl+Z (Späť) a Ctrl+Y / Ctrl+Shift+Z (Dopredu)
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const tag = document.activeElement?.tagName;
+  const isTextInput = (tag === 'INPUT' || tag === 'TEXTAREA') && !['checkbox', 'radio', 'button'].includes(document.activeElement.type);
+
+  const key = (e.key || '').toLowerCase();
+  if (key === 'z' && !e.shiftKey) {
+    // Ak používateľ nepíše práve do textového políčka (alebo stlačí Ctrl+Z na výkrese), vráť celý krok schémy!
+    if (!isTextInput) {
+      e.preventDefault();
+      window.hcUndoStep();
+    }
+  } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+    if (!isTextInput) {
+      e.preventDefault();
+      window.hcRedoStep();
+    }
+  }
+});
+
+// Vloženie tlačidiel ↩ Späť a ↪ Dopredu priamo do hornej lišty listov (#sheetsBar)
+function hcInjectUndoButtonsIntoTopBar() {
+  const controls = document.querySelector('#sheetsBar .sheet-controls');
+  if (!controls || document.getElementById('hcUndoRedoGroup')) return;
+  const grp = document.createElement('div');
+  grp.id = 'hcUndoRedoGroup';
+  grp.className = 'hc-undo-grp';
+  grp.innerHTML = `
+    <button type="button" id="hcBtnUndoTop" class="hc-undo-btn" onclick="hcUndoStep()" disabled>
+      ↩ Späť <span class="hc-u-cnt" style="font-size:9.5px;color:#94a3b8;"></span>
+    </button>
+    <button type="button" id="hcBtnRedoTop" class="hc-undo-btn" onclick="hcRedoStep()" disabled>
+      ↪ Dopredu
+    </button>
+  `;
+  controls.insertBefore(grp, controls.firstChild);
+  hcUpdateUndoButtonsUi();
+}
+
+/* ============================================================================
+   2. VKLADANIE NOVÉHO PRVKU Z KATALÓGU PRIAMO "PRED VYBRANÝ" ALEBO "ZA VYBRANÝ" STĹPEC
+      + PRESUN STĹPCA NA ĽUBOVOĽNÚ POZÍCIU 1..10 ALEBO MEDZI LISTAMI
+============================================================================ */
+window.hcSetInsertPositionMode = function(mode) {
+  window.hcInsertPositionMode = mode;
+  renderSidebarList();
+};
+
+const _prevInsertNoarkM26 = window.insertNoarkItem;
+window.insertNoarkItem = function(catId) {
+  const sh = getActiveSheet();
+  const isCtrl = typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh);
+  if (!sh || isCtrl || window.hcInsertPositionMode === 'END') {
+    return _prevInsertNoarkM26(catId);
+  }
+
+  // Zapamätaj si aktuálne vybraný stĺpec a existujúce ID pred vložením
+  const anchorId = project.selectedId;
+  const anchorIdxBefore = (sh.items || []).findIndex(x => x.id === anchorId);
+  const beforeIds = new Set((sh.items || []).map(x => x.id));
+
+  _prevInsertNoarkM26(catId);
+
+  const shAfter = getActiveSheet();
+  if (!shAfter || shAfter.id !== sh.id || anchorIdxBefore < 0) return;
+  const addedIdx = shAfter.items.findIndex(x => !beforeIds.has(x.id));
+  if (addedIdx < 0) return;
+  const addedItem = shAfter.items[addedIdx];
+  if (addedItem.isIncoming) return; // Hlavný prívod ide vždy na stĺpec 1
+
+  // Vyber práve pridaný prvok z konca a vsuň ho presne PRED alebo ZA ukotvený stĺpec!
+  shAfter.items.splice(addedIdx, 1);
+  const currentAnchorIdx = shAfter.items.findIndex(x => x.id === anchorId);
+  if (currentAnchorIdx < 0) {
+    shAfter.items.push(addedItem);
+  } else {
+    const targetPos = window.hcInsertPositionMode === 'BEFORE' ? currentAnchorIdx : (currentAnchorIdx + 1);
+    shAfter.items.splice(targetPos, 0, addedItem);
+
+    // Ak sme práve vložili Prúdový chránič (FI2) PRED ističe, ktoré ešte nemali chránič, neprepájaj nič nasilu,
+    // ale ak sme vložili istič ZA chránič (alebo PRED istič, ktorý je pod chráničom), zdedí ten istý chránič!
+    const anchorItem = shAfter.items.find(x => x.id === anchorId);
+    if (anchorItem && anchorItem.parentRcdId && !['RCD', 'PEN_SPLIT', 'EARTH_ONLY'].includes(addedItem.kind) && !addedItem.parentFeederId) {
+      addedItem.parentRcdId = anchorItem.parentRcdId;
+    }
+  }
+
+  if (typeof syncSheetTncToTnsZones === 'function') syncSheetTncToTnsZones(shAfter);
+  if (typeof normalizeSheetRcdStates === 'function') normalizeSheetRcdStates(shAfter);
+
+  // Po vložení pred prvok vráť režim alebo ponechaj pre pohodlné vkladanie ďalších (necháme aktívny, používateľ vidí zelené tlačidlo)
+  saveLocal();
+  renderAll();
+};
+
+/* Priamy skok stĺpca na presné číslo stĺpca (1..N) bez rozbitia ID väzieb! */
+window.hcMoveColumnToExactPosition = function(itemId, newOneBasedPos) {
+  const sh = getActiveSheet();
+  if (!sh || !Array.isArray(sh.items)) return;
+  const curIdx = sh.items.findIndex(x => x.id === itemId);
+  if (curIdx < 0) return;
+  const targetIdx = Math.max(0, Math.min(sh.items.length - 1, Number(newOneBasedPos) - 1));
+  if (curIdx === targetIdx) return;
+
+  const [moved] = sh.items.splice(curIdx, 1);
+  sh.items.splice(targetIdx, 0, moved);
+
+  if (typeof syncSheetTncToTnsZones === 'function') syncSheetTncToTnsZones(sh);
+  if (typeof normalizeSheetRcdStates === 'function') normalizeSheetRcdStates(sh);
+  saveLocal();
+  renderAll();
+};
+
+/* Presun stĺpca na iný Silový list (ak si omylom nakreslil obvod na zlom liste alebo sa ti list zaplnil!) */
+window.hcMoveColumnToAnotherSheet = function(itemId, targetSheetId) {
+  const srcSheet = getActiveSheet();
+  const dstSheet = (project.sheets || []).find(s => s.id === targetSheetId);
+  if (!srcSheet || !dstSheet || srcSheet.id === dstSheet.id || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(dstSheet))) return;
+  if ((dstSheet.items || []).length >= 10) {
+    return alert(`Cieľový list "${dstSheet.title}" má už plných 10 stĺpcov.`);
+  }
+  const idx = srcSheet.items.findIndex(x => x.id === itemId);
+  if (idx < 0) return;
+
+  const [moved] = srcSheet.items.splice(idx, 1);
+  // Odpoj väzby viazané čisto na predošlý list
+  srcSheet.items.forEach(ch => {
+    if (ch.parentRcdId === moved.id) ch.parentRcdId = '';
+    if (ch.parentFeederId === moved.id) ch.parentFeederId = '';
+  });
+  moved.parentRcdId = '';
+  moved.parentFeederId = '';
+  moved.tapAfterBreakerOnly = false;
+  moved.parJoinLoadToSource = false;
+
+  dstSheet.items.push(moved);
+  project.activeTab = dstSheet.id;
+  project.selectedId = moved.id;
+  saveLocal();
+  renderAll();
+};
+
+/* Vsunutie zabudnutého medziclánku PRIAMO DOPROSTRED existujúcej kaskády!
+   (Napr. mal si FA 6 -> -KT6 a zabudol si medzi ne dať kontakt -KA 2:
+    toto tlačidlo vloží nový stĺpec hneď za aktuálny prvok a všetky deti, ktoré išli z neho,
+    automaticky prepojí na výstup nového medzistĺpca!) */
+window.hcInsertIntermediateCascadeStep = function(afterItemId) {
+  const sh = getActiveSheet();
+  if (!sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+  if (sh.items.length >= 10) return alert('Tento list má už plných 10 stĺpcov.');
+
+  const srcIdx = sh.items.findIndex(x => x.id === afterItemId);
+  if (srcIdx < 0) return;
+  const src = sh.items[srcIdx];
+
+  // Nájdi doterajšie deti, ktoré odbočovali zo src, aby sme ich prevesili na nový medzistĺpec
+  const directChildren = sh.items.filter(ch => ch.parentFeederId === src.id);
+
+  // Vytvor nový medzistĺpec hneď napravo od src
+  window.hcQuickSpawnBranchFromItem(src.id, 'AFTER_TO_TERMS');
+  const inserted = sh.items.find(x => x.id === project.selectedId);
+  if (!inserted || inserted.id === src.id) return;
+
+  // Presuň ho hneď na pozíciu srcIdx + 1 (tesne za src, pred doterajšie deti)
+  const insCurIdx = sh.items.indexOf(inserted);
+  if (insCurIdx !== srcIdx + 1) {
+    sh.items.splice(insCurIdx, 1);
+    sh.items.splice(srcIdx + 1, 0, inserted);
+  }
+
+  // Preves doterajšie deti zo src na nový medzistĺpec!
+  directChildren.forEach(ch => {
+    if (ch.id !== inserted.id) {
+      ch.parentFeederId = inserted.id;
+      if (!['MCB', 'RCBO', 'MPCB', 'MAIN_SW'].includes(inserted.kind)) {
+        ch.branchTapPoint = 'AFTER_SOURCE_END';
+      }
+    }
+  });
+
+  saveLocal();
+  renderAll();
+};
+
+/* ============================================================================
+   3. DOPLNENIE OVLÁDACÍCH PRVKOV DO ĽAVÉHO A PRAVÉHO PANELU
+============================================================================ */
+const _prevSidebarM26 = window.renderSidebarList;
+window.renderSidebarList = function() {
+  _prevSidebarM26();
+  hcInjectUndoButtonsIntoTopBar();
+
+  const sh = getActiveSheet();
+  const isDocTab = ['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'manual_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab);
+  if (!sh || isDocTab || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+
+  const box = document.getElementById('elementsListBox');
+  if (!box || document.getElementById('hcInsertModePicker')) return;
+
+  const selItem = (sh.items || []).find(x => x.id === project.selectedId);
+  const selLabel = selItem ? selItem.tag : 'vybraný';
+  const m = window.hcInsertPositionMode || 'END';
+
+  const bar = document.createElement('div');
+  bar.id = 'hcInsertModePicker';
+  bar.innerHTML = `
+    <div style="font-size:9.8px;font-weight:900;color:#7dd3fc;margin-bottom:4px;">
+      📍 KAM VLOŽIŤ NOVÝ PRVOK Z KATALÓGU:
+    </div>
+    <div class="hc-ins-mode-bar">
+      <button type="button" class="hc-ins-btn ${m === 'BEFORE' ? 'active-before' : ''}" onclick="hcSetInsertPositionMode('BEFORE')" title="Zabudol si prvok vľavo? Vloží nový stĺpec presne PRED ${escAttr(selLabel)} a zvyšok posunie doprava!">
+        ⬅️ PRED<br/>${esc(trunc(selLabel, 8))}
+      </button>
+      <button type="button" class="hc-ins-btn ${m === 'AFTER' ? 'active' : ''}" onclick="hcSetInsertPositionMode('AFTER')" title="Vloží nový stĺpec hneď napravo ZA ${escAttr(selLabel)}">
+        ➡️ ZA<br/>${esc(trunc(selLabel, 8))}
+      </button>
+      <button type="button" class="hc-ins-btn ${m === 'END' ? 'active' : ''}" onclick="hcSetInsertPositionMode('END')" title="Klasicky pridá nový stĺpec na koniec listu">
+        ⏭️ Na koniec<br/>listu
+      </button>
+    </div>
+  `;
+  box.insertBefore(bar, box.firstChild);
+};
+
+const _prevInspectorM26 = window.renderInspector;
+window.renderInspector = function() {
+  _prevInspectorM26();
+  hcInjectUndoButtonsIntoTopBar();
+
+  const sh = getActiveSheet();
+  const editBox = document.getElementById('rightTabEdit');
+  const isDocTab = ['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'manual_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab);
+  if (!editBox || !sh || isDocTab || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+
+  const found = findSelectedItem();
+  if (!found || document.getElementById('hcM26ColPositionBar')) return;
+  const it = found.item;
+  const curPos = sh.items.findIndex(x => x.id === it.id) + 1;
+  const totalCols = sh.items.length;
+
+  const otherPowerSheets = (project.sheets || []).filter(s => s.id !== sh.id && !(typeof hcIsControlSheet === 'function' && hcIsControlSheet(s)));
+  const hasChildrenInCascade = sh.items.some(ch => ch.parentFeederId === it.id);
+
+  const posBar = document.createElement('div');
+  posBar.id = 'hcM26ColPositionBar';
+  posBar.innerHTML = `
+    <div class="hc-pos-bar">
+      <span style="color:#cbd5e1;font-weight:800;">↔️ Pozícia stĺpca <strong>${esc(it.tag)}</strong>:</span>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <select onchange="hcMoveColumnToExactPosition('${escAttr(it.id)}', this.value)" style="padding:3px 6px;background:#1e293b;color:#fde047;border:1px solid #38bdf8;border-radius:4px;font-size:11px;font-weight:900;">
+          ${Array.from({ length: totalCols }, (_, i) => `<option value="${i + 1}" ${i + 1 === curPos ? 'selected' : ''}>Stĺpec ${i + 1} / ${totalCols}</option>`).join('')}
+        </select>
+        ${otherPowerSheets.length > 0 && !it.isIncoming ? `
+          <select onchange="if(this.value) hcMoveColumnToAnotherSheet('${escAttr(it.id)}', this.value)" style="max-width:115px;padding:3px 5px;background:#1e293b;color:#bae6fd;border:1px solid #475569;border-radius:4px;font-size:10px;">
+            <option value="">→ Iný list...</option>
+            ${otherPowerSheets.map(os => `<option value="${escAttr(os.id)}">${esc(trunc(os.title, 18))}</option>`).join('')}
+          </select>
+        ` : ''}
+      </div>
+    </div>
+    ${hasChildrenInCascade ? `
+      <button type="button" class="btn" style="width:100%;justify-content:center;margin-bottom:7px;font-size:10px;font-weight:800;background:#172554;border-color:#38bdf8;color:#bae6fd;" onclick="hcInsertIntermediateCascadeStep('${escAttr(it.id)}')">
+        ➕ Vsunúť zabudnutý medzistĺpec MEDZI ${esc(it.tag)} a ďalšie vetvy →
+      </button>
+    ` : ''}
+  `;
+
+  const secTitle = editBox.querySelector('.section-title');
+  if (secTitle) secTitle.insertAdjacentElement('afterend', posBar);
+  else editBox.insertBefore(posBar, editBox.firstChild);
+};
+
+// Ulož počiatočný snímok aktuálne otvoreného projektu ako základ pre Krok späť (Ctrl+Z)
+setTimeout(() => {
+  hcInjectUndoButtonsIntoTopBar();
+  if (typeof project !== 'undefined' && project) {
+    _hcLastSnapshotJson = hcMakeCleanSnapshotStr(project);
+    if (_hcLastSnapshotJson) window.hcUndoStack = [_hcLastSnapshotJson];
+    hcUpdateUndoButtonsUi();
+  }
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    renderAll();
+  }
+}, 150);
 </script>
 </body>
 </html>
