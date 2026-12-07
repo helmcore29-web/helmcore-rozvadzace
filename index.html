@@ -15285,6 +15285,548 @@ renderInspector = function() {
 if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   renderAll();
 }
+/* ============================================================================
+   23. MODUL: KOMPLETNÝ VÝBER PRVKOV AJ PRE VEDĽAJŠÍ STĹPEC + ROZLÍŠENIE
+       "KONTAKT RELÉ KA/KT (VSTUP 11/15 – VÝSTUP 14/18)" VS "CIEVKA RELÉ (A1–A2)"
+       + OPRAVA VYKRESLENIA ČIARY DOLE NA SVORKY (-X14) PRI VEDĽAJŠEJ VETVE
+============================================================================ */
+(function initModule23BranchSelectorAndRelayContacts() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.3 (Kontakty KA/KT 11-14 vs Cievky A1-A2 & Voľné vetvy)';
+
+  const st = document.createElement('style');
+  st.textContent = `
+    .hc-m23-head-pick {
+      background: #0b1120;
+      border: 1.5px solid #38bdf8;
+      border-radius: 6px;
+      padding: 7px 8px;
+      margin-top: 6px;
+    }
+    .hc-m23-pin-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 4px;
+      margin-top: 5px;
+    }
+  `;
+  document.head.appendChild(st);
+
+  // 1. Doplň do roletky (CHAIN_BLOCKS) explicitné vstupno-výstupné KONTAKTY relé KA a KT (0 TE navyše, lebo patria k relé!)
+  if (typeof CHAIN_BLOCKS !== 'undefined') {
+    Object.assign(CHAIN_BLOCKS, {
+      'KA_CONTACT_NO': { label: '🔀 Kontakt pomocného relé -KA • SPÍNACÍ (vstup 11 – výstup 14)', te1: 0, te3: 0, pv: 0 },
+      'KA_CONTACT_NC': { label: '🔀 Kontakt pomocného relé -KA • ROZPÍNACÍ (vstup 11 – výstup 12)', te1: 0, te3: 0, pv: 0 },
+      'KT_CONTACT_NO': { label: '⏱️ Kontakt časového relé -KT • ČASOVANÝ NO (vstup 15 – výstup 18)', te1: 0, te3: 0, pv: 0 },
+      'KT_CONTACT_NC': { label: '⏱️ Kontakt časového relé -KT • ČASOVANÝ NC (vstup 15 – výstup 16)', te1: 0, te3: 0, pv: 0 }
+    });
+  }
+
+  if (typeof POWER_CHAINABLE_KINDS !== 'undefined') {
+    ['KA_CONTACT_NO', 'KA_CONTACT_NC', 'KT_CONTACT_NO', 'KT_CONTACT_NC', 'COIL_KM_STANDALONE', 'SWITCH_STANDALONE'].forEach(k => {
+      if (!POWER_CHAINABLE_KINDS.includes(k)) POWER_CHAINABLE_KINDS.push(k);
+    });
+  }
+})();
+
+/* Zoznam všetkých typov, ktoré si vieš vybrať ako HLAVNÝ PRVOK VEDĽAJŠIEHO STĹPCA (presne rovnaká ponuka ako na 2. fotke + kontakty KA/KT!) */
+const HC_BRANCH_HEAD_OPTIONS = [
+  { code: 'CONTACTOR',     label: '⚡ Silový stýkač -KM (1/L1..6/T3)',                           defTag: '-KM', defSpec: '' },
+  { code: 'KA_CONTACT_NO', label: '🔀 Kontakt relé -KA • SPÍNACÍ NO (vstup 11 – výstup 14)',     defTag: '-KA2', defSpec: '11-14' },
+  { code: 'KA_CONTACT_NC', label: '🔀 Kontakt relé -KA • ROZPÍNACÍ NC (vstup 11 – výstup 12)',   defTag: '-KA2', defSpec: '11-12' },
+  { code: 'KT_CONTACT_NO', label: '⏱️ Kontakt čas. relé -KT • SPÍNACÍ (vstup 15 – výstup 18)',   defTag: '-KT5', defSpec: '15-18' },
+  { code: 'KT_CONTACT_NC', label: '⏱️ Kontakt čas. relé -KT • ROZPÍNACÍ (vstup 15 – výstup 16)', defTag: '-KT5', defSpec: '15-16' },
+  { code: 'TIME_RELAY',    label: '⏱️ Časové relé -KT • CIEVKA A1–A2 (Finder 80.01 / Elko)',     defTag: '-KT5', defSpec: '10 s' },
+  { code: 'AUX_RELAY',     label: '🔶 Pomocné / EPS relé -KA • CIEVKA A1–A2 (24V / 230V)',       defTag: '-KA1', defSpec: '230V AC' },
+  { code: 'COIL_KM',       label: '🧲 Cievka stýkača / relé A1–A2 (-KM / -KA • 24V / 230V)',     defTag: '-KM1', defSpec: '230V AC' },
+  { code: 'TRAFO',         label: '🌀 Ovládací transformátor -TR (400/230V → 24V)',              defTag: '-TR1', defSpec: '230/24V~' },
+  { code: 'PSU_24V',       label: '🔌 Napájací zdroj 230V / 24V DC -G1 (Mean Well)',             defTag: 'G1',   defSpec: '24V DC' },
+  { code: 'METER',         label: '📊 Elektromer kWh (MID)',                                     defTag: '-PJ1', defSpec: 'MID' },
+  { code: 'THERMAL',       label: '🌡️ Tepelné nadprúdové relé -F',                               defTag: '-F1',  defSpec: '' },
+  { code: 'FUSE_FU',       label: '🧨 Poistkový odpínač 10×38 -FU',                              defTag: '-FU2', defSpec: '4A gG' },
+  { code: 'SWITCH',        label: '🔌 Odpínač / Vypínač na ceste',                               defTag: '-Q1',  defSpec: '' }
+];
+
+function hcMapBranchCodeToItemKind(code) {
+  const map = {
+    'CONTACTOR':     'CONTACTOR_ONLY',
+    'KA_CONTACT_NO': 'KA_CONTACT_NO',
+    'KA_CONTACT_NC': 'KA_CONTACT_NC',
+    'KT_CONTACT_NO': 'KT_CONTACT_NO',
+    'KT_CONTACT_NC': 'KT_CONTACT_NC',
+    'TIME_RELAY':    'TIME_RELAY',
+    'AUX_RELAY':     'AUX_RELAY',
+    'COIL_KM':       'COIL_KM_STANDALONE',
+    'TRAFO':         'TRAFO_CTRL',
+    'PSU_24V':       'PSU_24V_STANDALONE',
+    'METER':         'METER_ONLY',
+    'THERMAL':       'THERMAL_ONLY',
+    'FUSE_FU':       'FUSE_CTRL',
+    'SWITCH':        'MAIN_SW'
+  };
+  return map[code] || 'CONTACTOR_ONLY';
+}
+
+function hcMapItemKindToBranchCode(kind) {
+  const rev = {
+    'CONTACTOR_ONLY':     'CONTACTOR',
+    'KA_CONTACT_NO':      'KA_CONTACT_NO',
+    'KA_CONTACT_NC':      'KA_CONTACT_NC',
+    'KT_CONTACT_NO':      'KT_CONTACT_NO',
+    'KT_CONTACT_NC':      'KT_CONTACT_NC',
+    'TIME_RELAY':         'TIME_RELAY',
+    'AUX_RELAY':          'AUX_RELAY',
+    'COIL_KM_STANDALONE': 'COIL_KM',
+    'TRAFO_CTRL':         'TRAFO',
+    'PSU_24V_STANDALONE': 'PSU_24V',
+    'METER_ONLY':         'METER',
+    'THERMAL_ONLY':       'THERMAL',
+    'FUSE_CTRL':          'FUSE_FU',
+    'MAIN_SW':            'SWITCH'
+  };
+  return rev[kind] || 'CONTACTOR';
+}
+
+/* Zmena hlavného prvku vedľajšieho stĺpca (napr. z -KM na Kontakt KA 11-14 alebo Cievku KT5!) */
+window.hcChangeBranchHeadType = function(branchId, newCode) {
+  const sh = getActiveSheet();
+  const br = (sh?.items || []).find(x => x.id === branchId);
+  if (!br) return;
+
+  const opt = HC_BRANCH_HEAD_OPTIONS.find(o => o.code === newCode) || HC_BRANCH_HEAD_OPTIONS[0];
+  br.kind = hcMapBranchCodeToItemKind(newCode);
+
+  // Predvyplň inteligentne existujúce KA alebo KT z tohto listu (napr. KA2 z vedľajšieho FA 5!)
+  if (newCode.startsWith('KA_CONTACT')) {
+    let existingKa = '';
+    (sh.items || []).forEach(x => {
+      if (x.kind === 'AUX_RELAY') existingKa = x.tag;
+      (x.chainSlots || []).forEach(cs => { if (cs?.type === 'AUX_RELAY') existingKa = cs.tag; });
+    });
+    br.tag = existingKa || opt.defTag;
+    br.contactPins = newCode === 'KA_CONTACT_NC' ? '11-12' : '11-14';
+    br.circuit = `SPÍNANÁ CESTA CEZ KONTAKT ${hcDisplayTag(br.tag)} (${br.contactPins})`;
+  } else if (newCode.startsWith('KT_CONTACT')) {
+    let existingKt = '';
+    (sh.items || []).forEach(x => {
+      if (x.kind === 'TIME_RELAY') existingKt = x.tag;
+      (x.chainSlots || []).forEach(cs => { if (cs?.type === 'TIME_RELAY') existingKt = cs.tag; });
+    });
+    br.tag = existingKt || opt.defTag;
+    br.contactPins = newCode === 'KT_CONTACT_NC' ? '15-16' : '15-18';
+    br.circuit = `ČASOVANÝ VÝSTUP CEZ ${hcDisplayTag(br.tag)} (${br.contactPins})`;
+  } else if (newCode === 'TIME_RELAY' || newCode === 'AUX_RELAY' || newCode === 'COIL_KM') {
+    if (newCode === 'TIME_RELAY') br.timeSetting = br.timeSetting || '10 s';
+    br.coilVoltage = br.coilVoltage || '230V AC';
+    // Pri čisto napájanej cievke bez ďalšieho prvku predvolene vypni spodné svorky -X (a zhasni parJoinLoadToSource)
+    br.parJoinLoadToSource = false;
+    if (!Array.isArray(br.chainSlots) || br.chainSlots.length === 0) {
+      br.bottomMode = 'HIDE';
+    }
+    br.circuit = `NAPÁJANIE CIEVKY ${hcDisplayTag(br.tag)} (A1–A2)`;
+  } else if (newCode === 'TRAFO' || newCode === 'PSU_24V') {
+    br.slot2Spec = opt.defSpec;
+    br.parJoinLoadToSource = false;
+  }
+
+  br.typeLabel = autoModelByBrand(br);
+  br.rating = formatRatingShort(br);
+  saveLocal();
+  renderAll();
+};
+
+window.hcUpdateBranchHeadPins = function(branchId, pinsVal) {
+  const sh = getActiveSheet();
+  const br = (sh?.items || []).find(x => x.id === branchId);
+  if (!br) return;
+  br.contactPins = pinsVal;
+  saveLocal();
+  renderCanvas();
+};
+
+/* Oprava predvolených značiek a svoriek pri pridaní novej položky v 10-slotovom reťazci pod prvkom */
+const _prevDefTagM23 = hcDefaultTagForBlock;
+hcDefaultTagForBlock = function(type, idxNum) {
+  if (type === 'KA_CONTACT_NO' || type === 'KA_CONTACT_NC') return `-KA${idxNum || 1}`;
+  if (type === 'KT_CONTACT_NO' || type === 'KT_CONTACT_NC') return `-KT${idxNum || 1}`;
+  return _prevDefTagM23(type, idxNum);
+};
+
+const _prevDefSpecM23 = hcDefaultSpecForBlock;
+hcDefaultSpecForBlock = function(type) {
+  if (type === 'KA_CONTACT_NO') return '11-14';
+  if (type === 'KA_CONTACT_NC') return '11-12';
+  if (type === 'KT_CONTACT_NO') return '15-18';
+  if (type === 'KT_CONTACT_NC') return '15-16';
+  return _prevDefSpecM23(type);
+};
+
+/* ============================================================================
+   OPRAVA KUSOVNÍKA (TE, Pv, Model) PRE SAMOSTATNÝ KONTAKT KA/KT (0 TE = NEZVOJUJE RELÉ!)
+   + OPRAVA VYKRESLENIA ČIARY DOLE NA SVORKY -X14 PRI ZAŠKRTNUTOM CHECKBOXE!
+============================================================================ */
+const _prevCalcTeM23 = calcItemTe;
+calcItemTe = function(it) {
+  if (!it) return 0;
+  if (['KA_CONTACT_NO', 'KA_CONTACT_NC', 'KT_CONTACT_NO', 'KT_CONTACT_NC', 'COIL_KM_STANDALONE'].includes(it.kind)) {
+    let subTe = 0;
+    const is3 = countPolesNum(it.poles) >= 3;
+    (Array.isArray(it.chainSlots) ? it.chainSlots : []).forEach(s => {
+      if (s?.type && CHAIN_BLOCKS[s.type]) subTe += is3 ? CHAIN_BLOCKS[s.type].te3 : CHAIN_BLOCKS[s.type].te1;
+    });
+    return subTe; // Samotný kontakt patrí k už osadenému relé KA/KT -> 0 modulov navyše!
+  }
+  return _prevCalcTeM23(it);
+};
+
+const _prevCalcPvM23 = calcItemPvWatts;
+calcItemPvWatts = function(it) {
+  if (!it) return 0;
+  if (['KA_CONTACT_NO', 'KA_CONTACT_NC', 'KT_CONTACT_NO', 'KT_CONTACT_NC'].includes(it.kind)) {
+    let subPv = 0;
+    (Array.isArray(it.chainSlots) ? it.chainSlots : []).forEach(s => {
+      if (s?.type && CHAIN_BLOCKS[s.type]) subPv += CHAIN_BLOCKS[s.type].pv;
+    });
+    return +subPv.toFixed(2);
+  }
+  if (it.kind === 'COIL_KM_STANDALONE') return 1.4;
+  return _prevCalcPvM23(it);
+};
+
+const _prevAutoModelM23 = autoModelByBrand;
+autoModelByBrand = function(it) {
+  if (!it) return '';
+  if (it.customModel && it.customModel.trim() !== '') return it.customModel.trim();
+  if (it.kind === 'KA_CONTACT_NO' || it.kind === 'KA_CONTACT_NC') {
+    return `Kontakt ${hcDisplayTag(it.tag)} (${it.contactPins || (it.kind === 'KA_CONTACT_NC' ? '11-12' : '11-14')})`;
+  }
+  if (it.kind === 'KT_CONTACT_NO' || it.kind === 'KT_CONTACT_NC') {
+    return `Čas. kontakt ${hcDisplayTag(it.tag)} (${it.contactPins || (it.kind === 'KT_CONTACT_NC' ? '15-16' : '15-18')})`;
+  }
+  if (it.kind === 'COIL_KM_STANDALONE') {
+    return `Cievka ${hcDisplayTag(it.tag)} (A1-A2 • ${it.coilVoltage || '230V'})`;
+  }
+  return _prevAutoModelM23(it);
+};
+
+// V kusovníku (BOM) a na 17,5mm štítkoch preskoč čisto pomocné kontakty (aby sa nekupovalo druhé relé KA2!)
+const _prevCalcPricingM23 = calculateProjectPricing;
+calculateProjectPricing = function(proj) {
+  const savedItemsMap = new Map();
+  (proj?.sheets || []).forEach(sh => {
+    if (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh)) return;
+    const pureContactOnly = (sh.items || []).filter(it =>
+      ['KA_CONTACT_NO', 'KA_CONTACT_NC', 'KT_CONTACT_NO', 'KT_CONTACT_NC', 'COIL_KM_STANDALONE'].includes(it.kind) &&
+      (!Array.isArray(it.chainSlots) || it.chainSlots.filter(s => s?.type && (CHAIN_BLOCKS[s.type]?.te1 > 0)).length === 0)
+    );
+    if (pureContactOnly.length > 0) {
+      savedItemsMap.set(sh, sh.items);
+      sh.items = sh.items.filter(it => !pureContactOnly.includes(it));
+    }
+  });
+  try {
+    return _prevCalcPricingM23(proj);
+  } finally {
+    savedItemsMap.forEach((origItems, sh) => { sh.items = origItems; });
+  }
+};
+
+/* KĽÚČOVÁ OPRAVA PRE 3. FOTKU (-KT6 bez čiary na -X14):
+   1. Keď používateľ klikne na žltý checkbox "Vykresliť spodné výstupné svorky (-X14)" (checked = true),
+      automaticky vypni parJoinLoadToSource = false, aby sa vedľajší stĺpec netváril ako spojený do uzla a nakreslil čiaru až dole!
+   2. Rovnako pri kliknutí na "⚡ Iba fáza L (spol. N,PE)" vypni parJoinLoadToSource = false a zapni bottomMode = 'KEEP'! */
+window.hcToggleBottomTerminalsDirect = function(checked) {
+  const found = findSelectedItem();
+  if (!found) return;
+  found.item.bottomMode = checked ? 'KEEP' : 'HIDE';
+  if (checked && found.item.tapAfterBreakerOnly) {
+    found.item.parJoinLoadToSource = false;
+  }
+  saveLocal();
+  renderAll();
+};
+
+const _prevSetTermWiresM23 = window.hcSetBranchTerminalWires;
+window.hcSetBranchTerminalWires = function(branchId, wireMode) {
+  const sh = getActiveSheet();
+  const br = (sh?.items || []).find(x => x.id === branchId);
+  if (br) {
+    br.parJoinLoadToSource = false;
+    br.bottomMode = 'KEEP';
+  }
+  return _prevSetTermWiresM23(branchId, wireMode);
+};
+
+const _prevHasBotM23 = window.hasBottomTerminalOutput;
+window.hasBottomTerminalOutput = function(it, sheet) {
+  if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) return false;
+  // Ak má používateľ explicitne zaškrtnuté KEEP a nejde o uzol parJoinLoadToSource, VŽDY kresli svorky dole!
+  if (it.bottomMode === 'KEEP' && !it.parJoinLoadToSource) return true;
+  if (it.bottomMode === 'HIDE') return false;
+  if (['TIME_RELAY', 'AUX_RELAY', 'COIL_KM_STANDALONE'].includes(it.kind) && (!Array.isArray(it.chainSlots) || it.chainSlots.length === 0)) {
+    return false; // Samostatná cievka končí v rozvádzači na A1-A2 (kým si používateľ ručne nezaškrtne KEEP)
+  }
+  return _prevHasBotM23(it, sheet);
+};
+
+/* ============================================================================
+   NORMOVÉ SVG KRESLENIE KONTAKTOV KA (11–14 / 11–12) A KT (15–18 / 15–16)
+   - V reťazci pod ističom (hcDrawSingleChainUnitSvg)
+   - Aj ako HLAVNÝ (1.) PRVOK vedľajšieho stĺpca (v 1-PÓL aj 3-PÓL!)
+============================================================================ */
+function hcRenderRelayContactSymbolSvg(cx, topY, unitH, tagStr, pinsStr, isNc, isTimed, lineCol) {
+  const botY = topY + unitH;
+  const tag = hcDisplayTag(tagStr || (isTimed ? 'KT5' : 'KA2'));
+  const defPins = isTimed ? (isNc ? '15-16' : '15-18') : (isNc ? '11-12' : '11-14');
+  const pins = String(pinsStr || defPins).split('-');
+  const pIn = pins[0] || (isTimed ? '15' : '11');
+  const pOut = pins[1] || (isTimed ? (isNc ? '16' : '18') : (isNc ? '12' : '14'));
+  const midY = (topY + botY) / 2;
+
+  let g = '';
+  // Čísla vstupnej a výstupnej svorky kontaktu (napr. 11 hore, 14 dole — jasne vidno, že to NIE JE cievka A1/A2!)
+  g += `<text x="${cx + 3.5}" y="${topY - 1.8}" font-size="5.8" font-weight="800" fill="#334155">${escSvg(pIn)}</text>`;
+  g += `<text x="${cx + 3.5}" y="${botY + 6.2}" font-size="5.8" font-weight="800" fill="#334155">${escSvg(pOut)}</text>`;
+  g += `<circle cx="${cx}" cy="${topY}" r="1.7" fill="#0f172a"/>`;
+  g += `<circle cx="${cx}" cy="${botY}" r="1.7" fill="#0f172a"/>`;
+
+  if (isNc) {
+    g += `<line x1="${cx}" y1="${topY}" x2="${cx + 6.5}" y2="${topY}" stroke="#0f172a" stroke-width="1.3"/>`;
+    g += `<line x1="${cx}" y1="${botY}" x2="${cx + 5.2}" y2="${topY - 1.6}" stroke="#0f172a" stroke-width="1.55"/>`;
+  } else {
+    g += `<line x1="${cx}" y1="${botY}" x2="${cx - 7.2}" y2="${topY + 1.8}" stroke="#0f172a" stroke-width="1.55"/>`;
+  }
+
+  if (isTimed) {
+    // Normový padáčik / oblúčik časového kontaktu KT
+    const armX = isNc ? (cx + 2.8) : (cx - 3.8);
+    g += `<line x1="${armX}" y1="${midY - 1}" x2="${cx - 13}" y2="${midY - 1}" stroke="#b45309" stroke-width="0.9" stroke-dasharray="2,1.5"/>`;
+    g += `<line x1="${armX}" y1="${midY + 1}" x2="${cx - 13}" y2="${midY + 1}" stroke="#b45309" stroke-width="0.9" stroke-dasharray="2,1.5"/>`;
+    g += `<path d="M ${cx - 11.5} ${midY - 4.8} Q ${cx - 16.5} ${midY} ${cx - 11.5} ${midY + 4.8}" fill="none" stroke="#b45309" stroke-width="1.3"/>`;
+    g += `<text x="${cx - 17}" y="${midY + 2.5}" font-size="7.6" font-weight="900" fill="#1d4ed8" text-anchor="end">${escSvg(tag)}</text>`;
+  } else {
+    const armX = isNc ? (cx + 2.8) : (cx - 3.8);
+    g += `<line x1="${armX}" y1="${midY}" x2="${cx - 11.5}" y2="${midY}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,1.5"/>`;
+    g += `<text x="${cx - 13}" y="${midY + 2.5}" font-size="7.6" font-weight="900" fill="#1d4ed8" text-anchor="end">${escSvg(tag)}</text>`;
+  }
+  return g;
+}
+
+// 1. Podpora KA_CONTACT / KT_CONTACT v podradenom 10-slotovom reťazci
+const _prevDrawUnitM23 = hcDrawSingleChainUnitSvg;
+hcDrawSingleChainUnitSvg = function(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNWire, tapNY, startY, gapBefore, unitH, lineCol, cols, isLastSlot, hideBottomTerms) {
+  const t = sObj?.type;
+  if (t === 'KA_CONTACT_NO' || t === 'KA_CONTACT_NC' || t === 'KT_CONTACT_NO' || t === 'KT_CONTACT_NC') {
+    const topY = startY + gapBefore;
+    const botY = topY + unitH;
+    const isNc = (t === 'KA_CONTACT_NC' || t === 'KT_CONTACT_NC');
+    const isTimed = (t === 'KT_CONTACT_NO' || t === 'KT_CONTACT_NC');
+    const pColOf = (p) => p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
+    let g = '';
+
+    if (is3P) {
+      phasePoles.forEach((p, idx) => {
+        const px = phaseXs[idx];
+        g += `<line x1="${px}" y1="${startY}" x2="${px}" y2="${topY}" stroke="${pColOf(p)}" stroke-width="1.3"/>`;
+        g += hcRenderRelayContactSymbolSvg(px, topY, unitH, idx === 0 ? sObj.tag : '', sObj.spec, isNc, isTimed, pColOf(p));
+      });
+    } else {
+      g += `<line x1="${lx}" y1="${startY}" x2="${lx}" y2="${topY}" stroke="${lineCol}" stroke-width="1.45"/>`;
+      g += hcRenderRelayContactSymbolSvg(lx, topY, unitH, sObj.tag, sObj.spec, isNc, isTimed, lineCol);
+    }
+    return { svg: g, nextY: botY, stopsHere: false };
+  }
+  return _prevDrawUnitM23(sObj, is3P, phasePoles, phaseXs, lx, nx, hasNWire, tapNY, startY, gapBefore, unitH, lineCol, cols, isLastSlot, hideBottomTerms);
+};
+
+// 2. Podpora KA_CONTACT / KT_CONTACT / COIL_KM_STANDALONE / TIME_RELAY / AUX_RELAY ako HLAVNÉHO (1.) PRVKU vedľajšieho stĺpca!
+(function wrapTopLevelBranchHeadDrawing() {
+  const prevLay = window.computeColumnVerticalLayout;
+  window.computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
+    if (it && ['KA_CONTACT_NO', 'KA_CONTACT_NC', 'KT_CONTACT_NO', 'KT_CONTACT_NC', 'COIL_KM_STANDALONE'].includes(it.kind)) {
+      const svKind = it.kind;
+      it.kind = 'CONTACTOR_ONLY'; // rovnaká výška 28 px na vrchu stĺpca
+      try {
+        return prevLay(it, sheet, rcdBusMap, memo);
+      } finally {
+        it.kind = svKind;
+      }
+    }
+    return prevLay(it, sheet, rcdBusMap, memo);
+  };
+
+  function wrapHeadDrawer(origDrawFn, is3PMode) {
+    return function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+      const specialKinds = ['KA_CONTACT_NO', 'KA_CONTACT_NC', 'KT_CONTACT_NO', 'KT_CONTACT_NC', 'COIL_KM_STANDALONE'];
+      const isStandaloneRelayCoil = (it.kind === 'TIME_RELAY' || it.kind === 'AUX_RELAY');
+
+      if (!specialKinds.includes(it.kind) && !isStandaloneRelayCoil) {
+        return origDrawFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+      }
+
+      // A) Ak je na vrchu vedľajšieho stĺpca CIEVKA (KT5 / KA1 / KM):
+      //    Uzavri A2 cievky na modrý vodič N (z tej istej chránenej cesty N(FI) ako materský istič FA 6!), nie do vzduchu!
+      if (isStandaloneRelayCoil || it.kind === 'COIL_KM_STANDALONE') {
+        const lay = layoutMemo[it.id] || window.computeColumnVerticalLayout(it, sheet, rcdBusMap, layoutMemo);
+        const topY = lay.devTopY;
+        const botY = topY + 28;
+
+        const svKind = it.kind;
+        if (it.kind === 'COIL_KM_STANDALONE') it.kind = 'AUX_RELAY';
+        let baseSvg = '';
+        try {
+          baseSvg = origDrawFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+        } finally {
+          it.kind = svKind;
+        }
+
+        // Dopočítaj uzatvorenie A2 na modrý N(FI) (ak nie je 24V)
+        const specV = String(it.coilVoltage || '').toUpperCase();
+        if (!specV.includes('24') && earth !== 'TN-C' && earth !== 'IT') {
+          const root = typeof getChainRootItem === 'function' ? getChainRootItem(it, sheet) : it;
+          const rcd2p = it._rcd2pParent || root?._rcd2pParent ||
+            ((it.parentRcdId || root?.parentRcdId)
+              ? sheet.items.find(x => (x.id === it.parentRcdId || x.id === root?.parentRcdId) && (x.kind === 'RCD_2P_RENDER' || (x.kind === 'RCD' && countPolesNum(x.poles) <= 2)))
+              : null);
+          const rcd4Id = (!it.parentFeederId && it.parentRcdId) ? it.parentRcdId : root?.parentRcdId;
+          const tapNY = rcd2p ? (rcd2p.hasN !== false ? 244 : busY.N) : ((rcd4Id && rcdBusMap?.[rcd4Id]) ? rcdBusMap[rcd4Id].subBusY.N : busY.N);
+
+          const cx = is3PMode ? xMid : (xMid - 6);
+          const nRetX = cx + 18;
+          let nSvg = `<circle cx="${nRetX}" cy="${tapNY}" r="2.7" fill="${cols.COL_N}"/>`;
+          nSvg += `<path d="M ${cx} ${botY - 1} L ${cx} ${botY + 7} L ${nRetX} ${botY + 7} L ${nRetX} ${tapNY}" fill="none" stroke="${cols.COL_N}" stroke-width="1.3"/>`;
+          nSvg += `<text x="${cx + 3}" y="${topY - 1.5}" font-size="5.6" font-weight="800" fill="#334155">A1</text>`;
+          nSvg += `<text x="${cx + 3}" y="${botY + 6}" font-size="5.6" font-weight="800" fill="${cols.COL_N}">A2</text>`;
+          baseSvg += nSvg;
+        }
+        return baseSvg;
+      }
+
+      // B) Ak je na vrchu vedľajšieho stĺpca KONTAKT KA (11–14 / 11–12) alebo ČASOVANÝ KONTAKT KT (15–18 / 15–16):
+      //    Nechaj základný engine nakresliť prívod z FA 6 + podradené prvky + spodné svorky -X14 ako pri CONTACTOR_ONLY,
+      //    a samotnú hlavu stýkača nahraď presným symbolom kontaktu relé so svorkami 11-14 / 15-18!
+      const lay = layoutMemo[it.id] || window.computeColumnVerticalLayout(it, sheet, rcdBusMap, layoutMemo);
+      const topY = lay.devTopY;
+      const isNc = (it.kind === 'KA_CONTACT_NC' || it.kind === 'KT_CONTACT_NC');
+      const isTimed = (it.kind === 'KT_CONTACT_NO' || it.kind === 'KT_CONTACT_NC');
+
+      const svKind = it.kind;
+      it.kind = 'CONTACTOR_ONLY';
+      let colSvg = '';
+      try {
+        colSvg = origDrawFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+      } finally {
+        it.kind = svKind;
+      }
+
+      // Prekry oblasť symbolu stýkača [topY-2 .. topY+27] čistým bielym oknom a nakresli normový kontakt KA/KT s číslami svoriek!
+      const showBot = window.hasBottomTerminalOutput(it, sheet);
+      const hasNWire = earth !== 'TN-C' && earth !== 'IT' && Boolean(it.hasN) && !(it.tapAfterBreakerOnly && !showBot);
+      let headOverlay = '';
+
+      if (is3PMode) {
+        const phasePoles = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? [...it.phases] : ['L1', 'L2', 'L3']);
+        const spacing = 12;
+        const mainCount = phasePoles.length + (hasNWire ? 1 : 0);
+        const startX = Math.round((xMid - ((mainCount - 1) * spacing) / 2) * 10) / 10;
+        const phaseXs = phasePoles.map((_, i) => startX + i * spacing);
+        const lastPx = phaseXs[phaseXs.length - 1];
+
+        // Biele okno iba cez fázové póly (aby neprerušilo modrý N vodič vpravo, ak je zapnutý!)
+        headOverlay += `<rect x="${phaseXs[0] - 42}" y="${topY - 2}" width="${(lastPx - phaseXs[0]) + 49}" height="30" fill="#ffffff"/>`;
+        phasePoles.forEach((p, idx) => {
+          const px = phaseXs[idx];
+          headOverlay += hcRenderRelayContactSymbolSvg(px, topY, 26, idx === 0 ? it.tag : '', it.contactPins, isNc, isTimed, '#0f172a');
+          headOverlay += `<line x1="${px}" y1="${topY + 26}" x2="${px}" y2="${topY + 28}" stroke="#0f172a" stroke-width="1.35"/>`;
+        });
+      } else {
+        const lx = xMid - 6;
+        headOverlay += `<rect x="${lx - 42}" y="${topY - 2}" width="51" height="30" fill="#ffffff"/>`;
+        headOverlay += hcRenderRelayContactSymbolSvg(lx, topY, 26, it.tag, it.contactPins, isNc, isTimed, '#0f172a');
+        headOverlay += `<line x1="${lx}" y1="${topY + 26}" x2="${lx}" y2="${topY + 28}" stroke="#0f172a" stroke-width="1.45"/>`;
+      }
+
+      return colSvg + headOverlay;
+    };
+  }
+
+  window.drawFeederColumn1P = wrapHeadDrawer(window.drawFeederColumn1P, false);
+  window.drawFeederColumn3P = wrapHeadDrawer(window.drawFeederColumn3P, true);
+})();
+
+/* ============================================================================
+   DOPLNENIE VÝBERU PRVKU (ROLETKY Z 2. FOTKY) PRIAMO DO VEDĽAJŠEJ VETVY V PRAVOM PANELI
+============================================================================ */
+const _prevInspectorM23 = renderInspector;
+renderInspector = function() {
+  _prevInspectorM23();
+
+  const sh = getActiveSheet();
+  const editBox = document.getElementById('rightTabEdit');
+  if (!editBox || !sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+  const isDocTab = ['cover', 'thermal_doc', 'routine_doc', 'eu_label_doc', 'manual_doc', 'strips_doc', 'quote_doc'].includes(project.activeTab);
+  if (isDocTab) return;
+
+  const found = findSelectedItem();
+  if (!found || found.item.isIncoming) return;
+  const it = found.item;
+
+  // Vlož roletku "Čo je v tejto vedľajšej ceste" priamo do každej karty vedľajšej vetvy v modrom boxe (#hcParSideBySideBox)!
+  const master = typeof hcGetParallelMasterItem === 'function' ? hcGetParallelMasterItem(it, sh) : it;
+  const siblings = typeof hcGetParallelSiblings === 'function' ? hcGetParallelSiblings(master, sh) : [];
+  const branchCards = editBox.querySelectorAll('.hc-m21-branch-item');
+
+  branchCards.forEach((cardEl, idx) => {
+    const br = siblings[idx];
+    if (!br || cardEl.querySelector('.hc-m23-head-pick')) return;
+
+    const curCode = hcMapItemKindToBranchCode(br.kind);
+    const isContactKind = curCode.startsWith('KA_CONTACT') || curCode.startsWith('KT_CONTACT');
+    const optsHtml = HC_BRANCH_HEAD_OPTIONS.map(o =>
+      `<option value="${o.code}" ${o.code === curCode ? 'selected' : ''}>${esc(o.label)}</option>`
+    ).join('');
+
+    const pickDiv = document.createElement('div');
+    pickDiv.className = 'hc-m23-head-pick';
+    pickDiv.innerHTML = `
+      <div style="font-size:9.8px;font-weight:900;color:#7dd3fc;margin-bottom:4px;">
+        🎛️ Prístroj / kontakt v tejto vedľajšej ceste (${esc(br.tag)}):
+      </div>
+      <select onchange="hcChangeBranchHeadType('${escAttr(br.id)}', this.value)" style="width:100%;padding:5px;background:#1e293b;color:#fde047;border:1px solid #38bdf8;border-radius:4px;font-size:10.5px;font-weight:700;">
+        ${optsHtml}
+      </select>
+      ${isContactKind ? `
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:5px;">
+          <div>
+            <span style="font-size:9px;color:#94a3b8;">Patrí k relé (označenie):</span>
+            <input type="text" value="${escAttr(br.tag)}" oninput="const b=getActiveSheet().items.find(x=>x.id==='${escAttr(br.id)}');if(b){b.tag=this.value;saveLocal();renderSidebarList();renderCanvas();}" style="width:100%;padding:3px 6px;background:#1e293b;color:#fde047;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:800;" />
+          </div>
+          <div>
+            <span style="font-size:9px;color:#94a3b8;">Vstup – Výstup svorky:</span>
+            <input type="text" value="${escAttr(br.contactPins || (curCode.includes('KT') ? '15-18' : '11-14'))}" oninput="hcUpdateBranchHeadPins('${escAttr(br.id)}', this.value)" placeholder="11-14 / 15-18" style="width:100%;padding:3px 6px;background:#1e293b;color:#86efac;border:1px solid #475569;border-radius:4px;font-size:10.5px;font-weight:800;" />
+          </div>
+        </div>
+      ` : ''}
+    `;
+
+    cardEl.insertBefore(pickDiv, cardEl.children[1] || null);
+  });
+};
+
+// Automatická oprava prípadného rozpracovaného vedľajšieho stĺpca (napr. -KT6 zo snímky), kde bolo bottomMode='KEEP' blokované starým parJoinLoadToSource=true
+if (typeof project !== 'undefined' && Array.isArray(project?.sheets)) {
+  project.sheets.forEach(sh => {
+    if (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh)) return;
+    (sh.items || []).forEach(it => {
+      if (it.tapAfterBreakerOnly && it.bottomMode === 'KEEP' && it.parJoinLoadToSource) {
+        it.parJoinLoadToSource = false;
+      }
+    });
+  });
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    renderAll();
+  }
+}
 </script>
 </body>
 </html>
