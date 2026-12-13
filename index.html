@@ -17320,6 +17320,359 @@ setTimeout(() => {
     renderAll();
   }
 }, 150);
+/* ============================================================================
+   27. MODUL: OPRAVA PRÚDOVÝCH CHRÁNIČOV (FI) — STRIKTNÉ ODDELENIE LIŠT VIACERÝCH
+       CHRÁNIČOV NA JEDNOM LISTE (ZÁKAZ SKRATOVANIA N(FI1) S N(FI13)!)
+       + OPRAVA MIZNUTIA MODREJ N CESTY PRI PREPÍNANÍ 2. PÓLU CHRÁNIČA
+       + PODPORA CHRÁNIČA KDEKOĽVEK V STĹPCOCH 1..10 BEZ MIEŠANIA S CUDZÍMI ISTIČMI
+============================================================================ */
+(function initModule27RcdIsolationAndNeutralFix() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.7 (Oddelené lišty chráničov FI & Oprava N ciest)';
+
+  /* 1. Pomocná funkcia: zistí, ktoré stĺpce na liste SKUTOČNE patria pod daný prúdový chránič (it.id) */
+  function getOwnedColumnsForRcd(rcdItem, sheet) {
+    const indices = [];
+    if (!rcdItem || !sheet || !Array.isArray(sheet.items)) return indices;
+    sheet.items.forEach((ch, cIdx) => {
+      if (ch.id === rcdItem.id) return;
+      const root = typeof getChainRootItem === 'function' ? getChainRootItem(ch, sheet) : ch;
+      const directMatch = (ch._rcd2pParent && ch._rcd2pParent.id === rcdItem.id) || ch.parentRcdId === rcdItem.id;
+      const cascadeMatch = root && ((root._rcd2pParent && root._rcd2pParent.id === rcdItem.id) || root.parentRcdId === rcdItem.id);
+      if (directMatch || cascadeMatch) {
+        indices.push({ item: ch, idx: cIdx, root });
+      }
+    });
+    return indices;
+  }
+
+  /* 2. Presné vykreslenie 2P prúdového chrániča (1F+N alebo 2F bez N):
+        - NIKDY sa nespája s cudzou chránenou lištou vľavo ani vpravo!
+        - Kreslí svoju podzbernicu L(FI) a N(FI) VÝLUČNE v rozsahu svojich vlastných priradených ističov!
+        - Ak je každý chránič na svojej strane (napr. FI1 pre stĺpce 1..5 a FI13 v stĺpci 6 pre stĺpce 7..9),
+          medzi stĺpcom 5 a stĺpcom 6 ostane čistá medzera (žiadne prepojenie dvoch chráničov!). */
+  window.render2PoleRcdSvg = function(it, myIdx, sheet, xLeft, xMid, colW, busY, cols, is1F, earth, is3PMode) {
+    let s = [];
+    const colAreaX = 110;
+    const phs = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? it.phases : ['L1']);
+    const useN = (earth !== 'TN-C' && earth !== 'IT') && (it.hasN !== false);
+    const twoPhasesNoN = !useN && phs.length === 2 && !is1F;
+
+    const p1 = phs[0] || 'L1';
+    const p1Col = (!is3PMode || is1F) ? cols.COL_L1 : (p1 === 'L1' ? cols.COL_L1 : (p1 === 'L2' ? cols.COL_L2 : cols.COL_L3));
+    const p1BusY = (!is3PMode || is1F) ? busY.L1 : (busY[p1] || busY.L1);
+
+    const drawSecondPoleWire = is3PMode ? Boolean(twoPhasesNoN || useN) : Boolean(useN);
+    const p2 = twoPhasesNoN ? (phs[1] || 'L2') : (useN ? 'N' : null);
+    const p2Col = twoPhasesNoN
+      ? (p2 === 'L1' ? cols.COL_L1 : (p2 === 'L2' ? cols.COL_L2 : cols.COL_L3))
+      : cols.COL_N;
+    const p2BusY = twoPhasesNoN ? (busY[p2] || busY.L2) : busY.N;
+
+    const px = drawSecondPoleWire ? (xMid - 6) : xMid;
+    const nx = drawSecondPoleWire ? (xMid + 10) : px;
+    const topSwY = 160, botSwY = 188, ringY = 201, subBusLy = 232, subBusNy = 244;
+
+    // Zisti VÝLUČNE vlastné podradené stĺpce tohto chrániča (môžu byť napravo, prípadne naľavo ak ich tam používateľ priradil)
+    const owned = getOwnedColumnsForRcd(it, sheet);
+    let minLX = px, maxLX = px + 28;
+    let minNX = nx, maxNX = nx + 28;
+    let hasAnyChild = false;
+
+    owned.forEach(({ item: ch, idx: cIdx, root }) => {
+      const chMid = colAreaX + cIdx * colW + colW / 2;
+      const showBot = window.hasBottomTerminalOutput(ch, sheet);
+      const chHasN = earth !== 'TN-C' && earth !== 'IT' && Boolean(ch.hasN) &&
+        !['MPCB', 'THERMAL_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA', 'FUSE_GPV'].includes(ch.kind) &&
+        !(ch.tapAfterBreakerOnly && !showBot);
+
+      let chFirstL = chMid - 6, chLastL = chMid - 6, chNX = chMid + 8;
+      if (is3PMode) {
+        const chPhs = is1F ? ['L1'] : (Array.isArray(ch.phases) && ch.phases.length ? ch.phases : ['L1', 'L2', 'L3']);
+        const sp = 12;
+        const cnt = chPhs.length + (chHasN ? 1 : 0);
+        const stX = Math.round((chMid - ((cnt - 1) * sp) / 2) * 10) / 10;
+        chFirstL = stX;
+        chLastL = stX + (chPhs.length - 1) * sp;
+        chNX = chHasN ? (stX + chPhs.length * sp) : null;
+      }
+
+      if (!ch.parentFeederId) {
+        hasAnyChild = true;
+        if (chFirstL < minLX) minLX = chFirstL;
+        if (chLastL > maxLX) maxLX = chLastL;
+      }
+      if (useN && chHasN && chNX !== null && root?.kind !== 'RCBO') {
+        hasAnyChild = true;
+        if (chNX < minNX) minNX = chNX;
+        if (chNX > maxNX) maxNX = chNX;
+      }
+    });
+
+    const directBottomOut = !hasAnyChild && it.term && it.term !== '-' && it.term !== '';
+
+    // 1. Horný prívod z hlavnej zbernice L (a N iba ak je zapnutý 2. pól N!)
+    s.push(`<circle cx="${px}" cy="${p1BusY}" r="3.0" fill="${p1Col}"/>`);
+    s.push(`<line x1="${px}" y1="${p1BusY}" x2="${px}" y2="${topSwY}" stroke="${p1Col}" stroke-width="1.5"/>`);
+    if (drawSecondPoleWire) {
+      s.push(`<circle cx="${nx}" cy="${p2BusY}" r="2.9" fill="${p2Col}"/>`);
+      s.push(`<line x1="${nx}" y1="${p2BusY}" x2="${nx}" y2="${topSwY}" stroke="${p2Col}" stroke-width="1.45"/>`);
+    }
+
+    if (!is3PMode && !is1F && typeof window.drawNormSlashMarkSvg === 'function') {
+      if (twoPhasesNoN) s.push(window.drawNormSlashMarkSvg(px, 136, 2, `${p1},${p2}`, '#0f172a'));
+      else s.push(window.drawNormSlashMarkSvg(px, 136, 1, p1, '#0f172a'));
+    }
+
+    // 2. Kontakty chrániča + tlačidlo [T] + súčtový toroid
+    s.push(`<circle cx="${px}" cy="${topSwY}" r="2.1" fill="#000"/>`);
+    s.push(`<line x1="${px}" y1="${botSwY}" x2="${px - 4.5}" y2="${topSwY + 2}" stroke="${p1Col}" stroke-width="1.65"/>`);
+    if (drawSecondPoleWire) {
+      s.push(`<circle cx="${nx}" cy="${topSwY}" r="2.1" fill="${p2Col}"/>`);
+      s.push(`<line x1="${nx}" y1="${botSwY}" x2="${nx - 4.5}" y2="${topSwY + 2}" stroke="${p2Col}" stroke-width="1.55"/>`);
+      s.push(`<line x1="${px - 10}" y1="${topSwY + 14}" x2="${nx - 2}" y2="${topSwY + 14}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+    } else {
+      s.push(`<line x1="${px - 10}" y1="${topSwY + 14}" x2="${px - 2}" y2="${topSwY + 14}" stroke="#1d4ed8" stroke-width="1" stroke-dasharray="2,2"/>`);
+    }
+
+    s.push(`<rect x="${px - 22}" y="${topSwY + 8}" width="12" height="12" rx="1.5" fill="#fff" stroke="#0f172a" stroke-width="1.1"/>`);
+    s.push(`<text x="${px - 16}" y="${topSwY + 17}" font-size="7.5" font-weight="900" fill="#0f172a" text-anchor="middle">T</text>`);
+
+    const ringCx = drawSecondPoleWire ? ((px + nx) / 2) : px;
+    const ringRx = drawSecondPoleWire ? 14 : 7.5;
+    s.push(`<line x1="${px}" y1="${botSwY}" x2="${px}" y2="${subBusLy}" stroke="${p1Col}" stroke-width="1.5"/>`);
+    if (drawSecondPoleWire) s.push(`<line x1="${nx}" y1="${botSwY}" x2="${nx}" y2="${subBusNy}" stroke="${p2Col}" stroke-width="1.45"/>`);
+    s.push(`<ellipse cx="${ringCx}" cy="${ringY}" rx="${ringRx}" ry="4.3" fill="none" stroke="#0f172a" stroke-width="1.35"/>`);
+    s.push(`<path d="M ${ringCx - ringRx} ${ringY} L ${px - 16} ${ringY} L ${px - 16} ${topSwY + 20}" fill="none" stroke="#0f172a" stroke-width="0.9"/>`);
+
+    const rType = String(it.rcdType || 'A').split(' ')[0];
+    const poleLabel = drawSecondPoleWire ? '2P' : '1P';
+    const wiringBadge = is1F ? (useN ? 'L+N' : 'iba L!') : (useN ? `${p1}+N` : phs.join('+'));
+    s.push(`<text x="${px - 25}" y="${topSwY + 5}" font-size="8.8" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.tag)}</text>`);
+    s.push(`<text x="${px - 25}" y="${topSwY + 15}" font-size="7.4" font-weight="700" fill="#0f172a" text-anchor="end">${it.current || 40}A / ${escSvg(it.sens || '30mA')}</text>`);
+    s.push(`<text x="${px - 25}" y="${topSwY + 25}" font-size="7.1" font-weight="800" fill="${!useN && is1F ? '#dc2626' : '#047857'}" text-anchor="end">${poleLabel} (${escSvg(wiringBadge)}) • ${escSvg(rType)}</text>`);
+
+    if (directBottomOut) {
+      s.push(`<line x1="${px}" y1="${subBusLy}" x2="${px}" y2="470" stroke="${p1Col}" stroke-width="1.5"/>`);
+      s.push(`<circle cx="${px}" cy="474" r="3.1" fill="#fff" stroke="${p1Col}" stroke-width="1.3"/>`);
+      if (drawSecondPoleWire) {
+        s.push(`<line x1="${nx}" y1="${subBusNy}" x2="${nx}" y2="470" stroke="${p2Col}" stroke-width="1.45"/>`);
+        s.push(`<circle cx="${nx}" cy="474" r="3.1" fill="#fff" stroke="${p2Col}" stroke-width="1.3"/>`);
+      }
+      if (it.hasPE) {
+        const pex = (drawSecondPoleWire ? nx : px) + 12;
+        s.push(`<circle cx="${pex}" cy="${busY.PE}" r="2.9" fill="${cols.COL_PE}"/>`);
+        s.push(`<line x1="${pex}" y1="${busY.PE}" x2="${pex}" y2="470" stroke="${cols.COL_PE}" stroke-width="1.3" stroke-dasharray="6,3"/>`);
+        s.push(`<circle cx="${pex}" cy="474" r="3.1" fill="#fff" stroke="${cols.COL_PE}" stroke-width="1.3"/>`);
+      }
+      s.push(`<text x="${px - 5}" y="477" font-size="7.6" font-weight="800" fill="#1d4ed8" text-anchor="end">${escSvg(it.term)}</text>`);
+      return s.join('');
+    }
+
+    // 3. ODDELENÁ CHRÁNENÁ PODZBERNICA IBA PRE TENTO CHRÁNIČ (označená atribútom data-rcd-id, aby sa nikdy nezlúčila s iným chráničom!)
+    const startLX = Math.min(px, minLX - 2);
+    const endLX   = hasAnyChild ? Math.max(px, maxLX + 2) : (px + 26);
+    const startNX = Math.min(nx, minNX - 2);
+    const endNX   = hasAnyChild ? Math.max(nx, maxNX + 2) : (nx + 26);
+    const lBusLabel = is1F ? `L(${it.tag})` : `${p1}(${it.tag})`;
+
+    s.push(`<circle cx="${px}" cy="${subBusLy}" r="2.7" fill="${p1Col}"/>`);
+    s.push(`<line data-rcd-l="${escAttr(it.id)}" x1="${startLX}" y1="${subBusLy}" x2="${endLX}" y2="${subBusLy}" stroke="${p1Col}" stroke-width="1.7"/>`);
+    s.push(`<text x="${nx + 5}" y="${subBusLy - 3.5}" font-size="6.9" font-weight="800" fill="#047857">${escSvg(lBusLabel)}</text>`);
+
+    if (drawSecondPoleWire) {
+      s.push(`<circle cx="${nx}" cy="${subBusNy}" r="2.7" fill="${p2Col}"/>`);
+      s.push(`<line data-rcd-n="${escAttr(it.id)}" x1="${startNX}" y1="${subBusNy}" x2="${endNX}" y2="${subBusNy}" stroke="${p2Col}" stroke-width="1.6"/>`);
+      s.push(`<text x="${nx + 5}" y="${subBusNy + 8.5}" font-size="6.9" font-weight="800" fill="${p2Col}">${escSvg(p2)}(${escSvg(it.tag)})</text>`);
+    }
+    return s.join('');
+  };
+
+  /* 3. Oprava priraďovania nových ističov a kontroly cudzích stĺpcov:
+        - Keď vložíš nový prúdový chránič (napr. FI13 do stĺpca 6), NESMIE ukradnúť existujúce ističe FA10..FA12 vľavo!
+        - Keď vložíš nový istič, automaticky sa zavesí na najbližší chránič VĽAVO od neho (nie na chránič, ktorý je až napravo za ním!).
+        - Ak používateľ na chrániči vypne N (hasN = false), checkbox "Vodiče v ceste: N" dole v inšpektore sa zosynchronizuje a
+          v 230V TN-S sústave zobrazí jasné upozornenie! */
+  const _prevBuildSvgM27 = window.buildSchematicSvg;
+  window.buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+    if (!sheet || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) {
+      return _prevBuildSvgM27(sheet, sheetIdx, totalPages);
+    }
+
+    // A) Automatická oprava rozbitého stavu zo snímky:
+    //    Ak sú na liste VIACERÉ prúdové chrániče (alebo chránič FI13 stojí až VPRAVO v stĺpci 6 a ističe FA10..FA12 v stĺpcoch 3..5
+    //    mali vľavo svoj vlastný chránič v stĺpci 1/2), oprav prípadné kríženie líšt;
+    //    A predovšetkým: VYPNI slepé globálne predlžovanie z Modulu 25, ktoré spájalo dva rôzne chrániče na y=244!
+    let svg = _prevBuildSvgM27(sheet, sheetIdx, totalPages);
+
+    // Ak Modul 25 svojím regexom natiahol PRVÚ čiaru y="244" (ľavého chrániča FI1) až po stĺpec druhého chrániča (FI13),
+    // vráť každej čiare data-rcd-n presne jej vlastný rozsah len po jej vlastné deti!
+    const colAreaX = 110, colW = 104;
+    const is3P = project.mode === '3P';
+    const is1F = project.supply?.phaseSystem === '1F_230';
+    const earth = sheet.earthing || project.supply?.earthing || 'TN-S';
+
+    (sheet.items || []).forEach((it, rIdx) => {
+      if (it.kind !== 'RCD' || countPolesNum(it.poles) > 2) return;
+      const rMid = colAreaX + rIdx * colW + colW / 2;
+      const useN = (earth !== 'TN-C' && earth !== 'IT') && (it.hasN !== false);
+      if (!useN) return;
+
+      const nx = rMid + 10;
+      const owned = getOwnedColumnsForRcd(it, sheet);
+      let minNX = nx, maxNX = nx;
+      let hasKid = false;
+
+      owned.forEach(({ item: ch, idx: cIdx, root }) => {
+        const chMid = colAreaX + cIdx * colW + colW / 2;
+        const showBot = window.hasBottomTerminalOutput(ch, sheet);
+        const chHasN = Boolean(ch.hasN) && !(ch.tapAfterBreakerOnly && !showBot);
+        if (!chHasN || root?.kind === 'RCBO') return;
+        hasKid = true;
+        let chNX = chMid + 8;
+        if (is3P) {
+          const chPhs = is1F ? ['L1'] : (Array.isArray(ch.phases) && ch.phases.length ? ch.phases : ['L1', 'L2', 'L3']);
+          const sp = 12;
+          const cnt = chPhs.length + 1;
+          const stX = Math.round((chMid - ((cnt - 1) * sp) / 2) * 10) / 10;
+          chNX = stX + chPhs.length * sp;
+        }
+        if (chNX < minNX) minNX = chNX;
+        if (chNX > maxNX) maxNX = chNX;
+      });
+
+      const trueStart = hasKid ? Math.min(nx, minNX - 2) : nx;
+      const trueEnd   = hasKid ? Math.max(nx, maxNX + 2) : (nx + 26);
+
+      const safeId = it.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reLineN = new RegExp(`<line data-rcd-n="${safeId}" x1="[^"]+" y1="244" x2="[^"]+" y2="244" stroke="([^"]+)" stroke-width="([^"]+)"\\/>`);
+      svg = svg.replace(reLineN, `<line data-rcd-n="${escAttr(it.id)}" x1="${trueStart}" y1="244" x2="${trueEnd}" y2="244" stroke="$1" stroke-width="$2"/>`);
+    });
+
+    return svg;
+  };
+
+  /* 4. Oprava vkladania nového ističa z katalógu:
+        Priraď ho pod najbližší chránič VĽAVO od miesta vloženia (nikdy nie pod chránič, ktorý stojí až napravo za ním!) */
+  const _prevInsertM27 = window.insertNoarkItem;
+  window.insertNoarkItem = function(catId) {
+    const sh = getActiveSheet();
+    const beforeIds = new Set((sh?.items || []).map(x => x.id));
+    _prevInsertM27(catId);
+
+    const shAfter = getActiveSheet();
+    if (!shAfter || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(shAfter))) return;
+    const addedIdx = (shAfter.items || []).findIndex(x => !beforeIds.has(x.id));
+    if (addedIdx < 0) return;
+    const added = shAfter.items[addedIdx];
+
+    if (!added.isIncoming && !added.parentFeederId && !['RCD', 'PEN_SPLIT', 'EARTH_ONLY', 'SPD'].includes(added.kind)) {
+      // Nájdi najbližší chránič VĽAVO od addedIdx
+      let leftRcd = null;
+      for (let i = addedIdx - 1; i >= 0; i--) {
+        if (shAfter.items[i].kind === 'RCD') { leftRcd = shAfter.items[i]; break; }
+      }
+      added.parentRcdId = leftRcd ? leftRcd.id : '';
+      if (typeof normalizeSheetRcdStates === 'function') normalizeSheetRcdStates(shAfter);
+      saveLocal();
+      renderAll();
+    }
+  };
+
+  /* 5. Zosúladenie oboch checkboxov N na karte Prúdového chrániča + varovanie pri 230V bez N + prehľad priradených ističov! */
+  const _prevToggleRcdN = window.toggleRcdNeutralWire;
+  window.toggleRcdNeutralWire = function(checked) {
+    const found = findSelectedItem();
+    if (!found || found.item.kind !== 'RCD') return;
+    // V 1-fázovej 230V TN-S sústave 2P prúdový chránič MUSÍ mať zapojený N cez 2. pól, inak nie je funkčný (upozorni používateľa, ak ho vypína)
+    const shEarth = found.sheet.earthing || project.supply?.earthing || 'TN-S';
+    if (!checked && project.supply?.phaseSystem === '1F_230' && shEarth !== 'IT' && shEarth !== 'TN-C') {
+      if (!confirm('Pozor: V 1-fázovej sústave 230 V (TN-S) musí pracovný vodič N prechádzať cez 2. pól prúdového chrániča (2P L+N), inak chránič nemôže porovnávať prúd L a N.\n\nNaozaj chceš odpojiť vodič N z chrániča?')) {
+        renderInspector();
+        return;
+      }
+    }
+    return _prevToggleRcdN(checked);
+  };
+
+  // Odpojenie cudzích ističov na 1 klik priamo z karty chrániča (ak sa ti FA10..FA12 omylom naviazali na FI13 v stĺpci 6!)
+  window.hcDetachLeftBreakersFromRcd = function(rcdId) {
+    const sh = getActiveSheet();
+    if (!sh) return;
+    const rcdIdx = sh.items.findIndex(x => x.id === rcdId);
+    if (rcdIdx < 0) return;
+
+    // Nájdi prípadný starší chránič vľavo (napr. v stĺpci 1 alebo 2), ktorému tie ľavé ističe patria
+    let earlierRcd = null;
+    for (let i = 0; i < rcdIdx; i++) {
+      if (sh.items[i].kind === 'RCD') earlierRcd = sh.items[i];
+    }
+
+    sh.items.forEach((ch, idx) => {
+      if (idx < rcdIdx && ch.parentRcdId === rcdId) {
+        ch.parentRcdId = earlierRcd ? earlierRcd.id : '';
+      }
+    });
+    saveLocal();
+    renderAll();
+  };
+
+  const _prevInspM27 = window.renderInspector;
+  window.renderInspector = function() {
+    _prevInspM27();
+    const sh = getActiveSheet();
+    const editBox = document.getElementById('rightTabEdit');
+    if (!editBox || !sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
+
+    const found = findSelectedItem();
+    if (!found || found.item.kind !== 'RCD') return;
+    const it = found.item;
+    const rcdIdx = sh.items.findIndex(x => x.id === it.id);
+
+    // Zisti, či na tento chránič (napr. FI13 v stĺpci 6) nie sú omylom naviazané ističe stojace VĽAVO pred ním (FA10, FA11, FA12)!
+    const leftBoundBreakers = sh.items.filter((ch, idx) => idx < rcdIdx && ch.parentRcdId === it.id);
+    const rcdPanel = document.getElementById('hcRcdModeConfigBox');
+    if (rcdPanel && leftBoundBreakers.length > 0 && !document.getElementById('hcM27LeftWarn')) {
+      const warnDiv = document.createElement('div');
+      warnDiv.id = 'hcM27LeftWarn';
+      warnDiv.style.cssText = 'margin-top:8px;padding:7px 8px;background:#450a0a;border:1.5px solid #ef4444;border-radius:6px;font-size:10px;color:#fecaca;line-height:1.35;';
+      warnDiv.innerHTML = `
+        <strong>⚠️ POZOR — Opačné poradie stĺpcov:</strong><br/>
+        Ističe vľavo (<strong>${esc(leftBoundBreakers.map(x => x.tag).join(', '))}</strong>) sú momentálne pripojené na tento chránič <strong>${esc(it.tag)}</strong> (Stĺpec ${rcdIdx + 1})! Preto išla čiara z ${esc(it.tag)} doľava.<br/>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px;">
+          <button type="button" class="btn btn-primary" style="justify-content:center;font-size:9.6px;padding:4px;" onclick="hcMoveColumnToExactPosition('${escAttr(it.id)}', ${sh.items.indexOf(leftBoundBreakers[0]) + 1})">
+            ⬅️ Presunúť ${esc(it.tag)} PRED ${esc(leftBoundBreakers[0].tag)}
+          </button>
+          <button type="button" class="btn btn-danger" style="justify-content:center;font-size:9.6px;padding:4px;" onclick="hcDetachLeftBreakersFromRcd('${escAttr(it.id)}')">
+            ✂️ Odpojiť ľavé ističe od ${esc(it.tag)}
+          </button>
+        </div>
+      `;
+      rcdPanel.appendChild(warnDiv);
+    }
+
+    // Ak spodný všeobecný checkbox "Vodiče v ceste: N" zmení hasN na RCD, prepoj ho na toggleRcdNeutralWire, aby sa oba checkboxy nehádali!
+    editBox.querySelectorAll('input[type="checkbox"]').forEach(chk => {
+      const oc = chk.getAttribute('onchange') || '';
+      if (oc.includes("updItem('hasN'")) {
+        chk.setAttribute('onchange', 'toggleRcdNeutralWire(this.checked)');
+      }
+    });
+  };
+
+  // Oprava názvu prívodného kábla pri 1F_230 TN-S (ak tam ostalo staré CYKY-J 4x6 z TN-C, uprav ponuku na 3x6)
+  if (typeof project !== 'undefined' && project?.supply?.phaseSystem === '1F_230') {
+    const e = project.sheets?.[0]?.earthing || project.supply?.earthing || 'TN-S';
+    if (e === 'TN-S' && project.supply.incomingCable === 'CYKY-J 4x6') {
+      project.supply.incomingCable = 'CYKY-J 3x6';
+    }
+  }
+
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    renderAll();
+  }
+})();
 </script>
 </body>
 </html>
+
