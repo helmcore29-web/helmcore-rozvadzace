@@ -18701,6 +18701,249 @@ window.renderInspector = function() {
 if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
   renderAll();
 }
+/* ============================================================================
+   29. MODUL: OPRAVA CHÝBAJÚCEHO OZNAČENIA STÝKAČA VO VÝKRESE (NAPR. -KM2 V STĹPCI 10)
+       + AUTOMATICKÉ PREPISOVANIE SPODNEJ TABUĽKY PRE VŠETKY VNÚTORNÉ OBVODY ROZVÁDZAČA
+         (CIEVKY KM/KT/KA, ZDROJE G1, TRAFÁ TR1 A MEDZIPOLIA -> "prepoj CYA / OVL / Vnútorné zapojenie R")
+       + AUTOMATICKÁ SYNCHRONIZÁCIA NÁZVU VETVY PRI ZMENE ZNAČKY (-KM1 -> -KM2)
+============================================================================ */
+(function initModule29TagFixAndAutoInternalTable() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.9 (Oprava značiek -KM & Automatická tabuľka vnútorných obvodov)';
+
+  /* --------------------------------------------------------------------------
+     1. GARANTOVANÉ VYKRESLENIE ZNAČKY PRÍSTROJA (-KM2, -KA, -KT) V STĹPCI:
+        V Module 28 regulárny výraz pri odstraňovaní starého horného mostíka občas
+        odrezal začiatočný <text>-KM2</text> na samostatnom stýkači CONTACTOR_ONLY!
+        Tento obal skontroluje výsledné SVG stĺpca a ak značka hlavného prvku chýba,
+        vykreslí ju presne vľavo od kontaktu aj s prerušovanou čiarou väzby.
+  -------------------------------------------------------------------------- */
+  const _prevDraw1PM29 = window.drawFeederColumn1P;
+  const _prevDraw3PM29 = window.drawFeederColumn3P;
+
+  function ensureHeadDeviceTagInSvg(origFn, is3PMode) {
+    return function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
+      let svg = origFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
+      if (!it || !it.tag || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) return svg;
+      if (['PEN_SPLIT', 'EARTH_ONLY'].includes(it.kind)) return svg;
+
+      const rawTag = String(it.tag).trim();
+      const dispTag = typeof hcDisplayTag === 'function' ? hcDisplayTag(rawTag) : rawTag.replace(/^-+/, '');
+
+      // Skontroluj, či sa v SVG tohto stĺpca reálne nachádza text značky hlavného prvku (napr. >-KM2< alebo >KM2<)
+      const escRaw = escSvg(rawTag).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escDisp = escSvg(dispTag).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasTagText = new RegExp(`>\\s*-?(?:${escRaw}|${escDisp})\\b[^<]*<\\/text>`, 'i').test(svg);
+
+      if (!hasTagText) {
+        const lay = (layoutMemo && layoutMemo[it.id])
+          ? layoutMemo[it.id]
+          : window.computeColumnVerticalLayout(it, sheet, rcdBusMap || {}, layoutMemo || {});
+        const topY = lay.devTopY;
+        const splitIdx = typeof getSheetPenSplitIndex === 'function' ? getSheetPenSplitIndex(sheet) : -1;
+        const zoneEarth = (earth === 'TN-C-S' && splitIdx >= 0 && myIdx < splitIdx) ? 'TN-C' : earth;
+        const colAreaX = Math.round((xLeft - myIdx * colW) * 10) / 10;
+
+        const phXs = typeof hcGetExactColumnPhaseXs === 'function'
+          ? hcGetExactColumnPhaseXs(it, myIdx, colAreaX, colW, is3PMode, is1F, zoneEarth, sheet)
+          : [is3PMode ? xMid : (xMid - 6)];
+        const firstPx = phXs[0];
+        const lastPx = phXs[phXs.length - 1];
+
+        let fixTagSvg = '';
+        if (['CONTACTOR_ONLY', 'MOTOR_REV_SLAVE', 'MOTOR_YD_DELTA'].includes(it.kind)) {
+          // Dokresli normovú prerušovanú väzbu stýkača + výrazný modrý popis (napr. KM2 / -KM2)!
+          fixTagSvg += `<line x1="${firstPx - 14}" y1="${topY + 13}" x2="${lastPx - 3}" y2="${topY + 13}" stroke="#1d4ed8" stroke-width="1.05" stroke-dasharray="2.5,2"/>`;
+          fixTagSvg += `<text x="${firstPx - 16}" y="${topY + 16}" font-size="8.2" font-weight="900" fill="#1d4ed8" text-anchor="end">${escSvg(dispTag)}</text>`;
+        } else {
+          fixTagSvg += `<text x="${firstPx - 10}" y="${topY + 13}" font-size="8.2" font-weight="900" fill="#1d4ed8" text-anchor="end">${escSvg(dispTag)}</text>`;
+        }
+        svg += fixTagSvg;
+      }
+
+      return svg;
+    };
+  }
+
+  window.drawFeederColumn1P = ensureHeadDeviceTagInSvg(_prevDraw1PM29, false);
+  window.drawFeederColumn3P = ensureHeadDeviceTagInSvg(_prevDraw3PM29, true);
+
+  /* --------------------------------------------------------------------------
+     2. PRI PREPÍSANÍ ZNAČKY PRVKU (NAPR. Z "-KM1" NA "-KM2") AUTOMATICKY UPRAV AJ
+        AUTOMATICKÝ NÁZOV OKRUHU ("SPÍNANÁ VETVA KM1" -> "SPÍNANÁ VETVA KM2"),
+        ABY SA TI V TABUĽKE NEBILI DVE RÔZNE ČÍSLA STÝKAČOV!
+  -------------------------------------------------------------------------- */
+  const _prevUpdItemLiveM29 = window.updItemLive;
+  window.updItemLive = function(key, val) {
+    if (key === 'tag') {
+      const f = findSelectedItem();
+      if (f && f.item) {
+        const oldClean = hcDisplayTag(f.item.tag || '');
+        const newClean = hcDisplayTag(val || '');
+        const curCirc = String(f.item.circuit || '');
+        // Ak je v Názve okruhu automatický text obsahujúci starú značku (napr. "SPÍNANÁ VETVA KM1", "POKRAČOVANIE KT6", "NAPÁJANIE CIEVKY KM3"), aktualizuj ho!
+        if (oldClean && newClean && /^(SPÍNANÁ|POKRAČOVANIE|NAPÁJANIE|ČASOVANÝ|PREMOSTENIE|OVLÁDANIE)/i.test(curCirc)) {
+          const escOld = oldClean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          f.item.circuit = curCirc.replace(new RegExp(`-?${escOld}\\b`, 'gi'), newClean);
+          // Ak je v pravom paneli otvorené textové pole Názov okruhu, zosynchronizuj jeho hodnotu bez straty fokusu na poli tag
+          document.querySelectorAll('#rightTabEdit input[type="text"]').forEach(inp => {
+            const onInp = inp.getAttribute('oninput') || '';
+            if (onInp.includes("updItemLive('circuit'")) {
+              inp.value = f.item.circuit;
+            }
+          });
+        }
+      }
+    }
+    return _prevUpdItemLiveM29(key, val);
+  };
+
+  /* --------------------------------------------------------------------------
+     3. AUTOMATICKÉ PREPISOVANIE SPODNEJ TABUĽKY VÝKRESU PRE VŠETKY VNÚTORNÉ OBVODY V ROZVÁDZAČI!
+        Kedykoľvek stĺpec NEMÁ spodné výstupné svorky -X (t.j. showBot == false — končí na cievke
+        KM3/KM4/KT5/KA2, končí na zdroji G1/trafe TR1, vracia sa uzlom ● do iného poľa,
+        alebo pokračuje do vedľajšieho poľa), spodná tabuľka pod týmto stĺpcom sa SAMA prepíše
+        modrým projekčným písmom na skutočné vnútorné zapojenie v rozvádzači (namiesto falošného CYKY 3x2,5)!
+  -------------------------------------------------------------------------- */
+  function describeInternalColumnForBottomTable(it, colIdx, sheet, pRefs) {
+    const slots = (typeof hcGetPowerChainArray === 'function' ? hcGetPowerChainArray(it) : []).filter(s => s && s.type);
+    const lastSlot = slots[slots.length - 1];
+
+    // Zisti, či v stĺpci prebehla zmena napätia na 24V (cez G1 alebo TR1)
+    const has24Psu = it.kind === 'PSU_24V' || it.kind === 'PSU_24V_STANDALONE' || slots.some(s => s.type === 'PSU_24V');
+    const has24Trafo = it.kind === 'TRAFO_CTRL' || slots.some(s => s.type === 'TRAFO');
+    const is24Coil = has24Psu || has24Trafo || String(lastSlot?.spec || it.coilVoltage || '').includes('24');
+
+    const wireText = is24Coil ? 'prepoj CYA 0,75' : 'prepoj CYA 1,0';
+
+    // Prípad A: Stĺpec sa dole vracia UZLOM ● do iného stĺpca (premostenie / reverz)
+    if (it.parJoinLoadToSource) {
+      const retCol = (sheet.items || []).find(x => x.id === (it.returnTargetId || it.parentFeederId));
+      const retTag = retCol ? hcDisplayTag(retCol.tag) : 'vľavo';
+      const autoTitle = (!it.circuit || /^(ISTIČ|CHRÁNIČ|SPÍNANÁ|POKRAČOVANIE)/i.test(it.circuit))
+        ? `PREMOSTENIE (${hcDisplayTag(it.tag)})`
+        : it.circuit;
+      return {
+        circuit: autoTitle,
+        cable: is24Coil ? 'prepoj CYA 0,75' : `prepoj CYA ${Number(it.current) > 16 ? '2,5' : '1,5'}`,
+        mark: `UZOL → ${retTag}`,
+        room: `Vnútorný uzol pod ${retTag}`,
+        isInternal: true
+      };
+    }
+
+    // Prípad B: Stĺpec končí na CIEVKE (KM3, KM4, KT5, KA2...)
+    const endsOnSlotCoil = Boolean(lastSlot && ['COIL_KM', 'TIME_RELAY', 'AUX_RELAY'].includes(lastSlot.type) && lastSlot.wireRole !== 'CONTACT_PASS');
+    const endsOnHeadCoil = Boolean(slots.length === 0 && ['TIME_RELAY', 'AUX_RELAY', 'COIL_KM_STANDALONE'].includes(it.kind));
+
+    if (endsOnSlotCoil || endsOnHeadCoil) {
+      const coilTag = hcDisplayTag(endsOnSlotCoil ? lastSlot.tag : it.tag);
+      const coilNorm = hcNormTag(coilTag);
+
+      // Ak ide o cievku silového stýkača (napr. KM3, KM4), nájdi automaticky, na ktorom liste a v ktorom stĺpci spína silové kontakty (napr. /02.7)!
+      const powerKm = (pRefs?.contactors || []).find(c => c.normTag === coilNorm);
+      const targetDesc = powerKm
+        ? `Cievka ${coilTag} (Sil. ${powerKm.ref})`
+        : (has24Psu ? `24V DC → Cievka ${coilTag}` : `Vnútorné zapojenie R`);
+
+      // Ak mal stĺpec iba generický skopírovaný názov ("ISTIČ 6 KA", "POKRAČOVANIE KT 6", "ČASOVANÝ VÝSTUP..."), daj mu presný názov podľa cievky!
+      let cleanCircuit = it.circuit || '';
+      if (!cleanCircuit || /^(ISTIČ\s*\d|CHRÁNIČOISTIČ|POKRAČOVANIE\s|SPÍNANÁ\s*CESTA|ČASOVANÝ\s*VÝSTUP)/i.test(cleanCircuit)) {
+        cleanCircuit = has24Psu ? `ZDROJ 24V + ${coilTag}` : `OVLÁDANIE ${coilTag}`;
+      }
+
+      return {
+        circuit: cleanCircuit,
+        cable: wireText,
+        mark: `OVL (${coilTag})`,
+        room: targetDesc,
+        isInternal: true
+      };
+    }
+
+    // Prípad C: Stĺpec končí na Zdroji 24V (G1), Trafe (TR1) alebo vývode do Ovládacej schémy
+    if (has24Psu || has24Trafo || lastSlot?.type === 'CTRL_FEED') {
+      const convTag = hcDisplayTag(lastSlot?.tag || it.tag);
+      return {
+        circuit: (!it.circuit || /^ISTIČ/i.test(it.circuit)) ? `NAPÁJANIE ${convTag}` : it.circuit,
+        cable: 'prepoj CYA 1,0',
+        mark: `OVL (${convTag})`,
+        room: 'Vnútorné zapojenie R',
+        isInternal: true
+      };
+    }
+
+    // Prípad D: Čistý medzistĺpec bez cievky, z ktorého pokračujú vetvy doprava (napr. stĺpec 5 s KA2 -> KT5 -> KT3)
+    const childBranches = (sheet.items || []).filter(ch => ch.parentFeederId === it.id);
+    if (childBranches.length > 0) {
+      const childTags = childBranches.map(c => hcDisplayTag(c.tag)).slice(0, 2).join(', ');
+      return {
+        circuit: (!it.circuit || /^ISTIČ/i.test(it.circuit)) ? `RIADIACA VETVA ${hcDisplayTag(it.tag)}` : it.circuit,
+        cable: wireText,
+        mark: `→ ${childTags}`,
+        room: 'Vnútorné zapojenie R',
+        isInternal: true
+      };
+    }
+
+    // Prípad E: Akýkoľvek iný vnútorný stĺpec s vypnutými spodnými svorkami -X
+    return {
+      circuit: it.circuit || `VNÚTORNÝ OBVOD ${hcDisplayTag(it.tag)}`,
+      cable: wireText,
+      mark: `OVL (${hcDisplayTag(it.tag)})`,
+      room: 'Vnútorné zapojenie R',
+      isInternal: true
+    };
+  }
+
+  const _prevBuildSvgM29 = window.buildSchematicSvg;
+  window.buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+    if (!sheet || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) {
+      return _prevBuildSvgM29(sheet, sheetIdx, totalPages);
+    }
+
+    let svg = _prevBuildSvgM29(sheet, sheetIdx, totalPages);
+    const pRefs = typeof hcCollectPowerReferences === 'function' ? hcCollectPowerReferences(project) : { contactors: [] };
+
+    const colAreaX = 110, colW = 104;
+    const tblTop = 520;
+    const rowHeights = [28, 24, 24, 28, 26]; // Y stredy riadkov: 537.5, 563.5, 587.5, 613.5, 640.5
+
+    let tablePatchSvg = '';
+
+    (sheet.items || []).forEach((it, idx) => {
+      if (it.isIncoming || ['RCD', 'SPD', 'PEN_SPLIT', 'EARTH_ONLY'].includes(it.kind)) return;
+      const showBot = window.hasBottomTerminalOutput(it, sheet);
+      if (showBot) return; // Má reálne výstupné svorky -X a vývodový kábel mimo rozvádzač -> nechaj klasické údaje kábla!
+
+      // Tento stĺpec končí VO VNÚTRI ROZVÁDZAČA -> prekry jeho bunky v riadkoch 1..4 čistým bielym pozadím bunky a vypíš presné vnútorné zapojenie!
+      const info = describeInternalColumnForBottomTable(it, idx, sheet, pRefs);
+      const xLeft = colAreaX + idx * colW;
+      const xMid = xLeft + colW / 2;
+
+      const newVals = [info.circuit, info.cable, info.mark, info.room];
+      let ry = tblTop;
+      for (let rIdx = 0; rIdx < 4; rIdx++) {
+        const rh = rowHeights[rIdx];
+        // Prekry starý falošný text (CYKY-J 3x2,5 / W12 / ZARIADENIE) tesne vo vnútri čiar bunky
+        tablePatchSvg += `<rect x="${(xLeft + 1.2).toFixed(1)}" y="${(ry + 1.2).toFixed(1)}" width="${(colW - 2.4).toFixed(1)}" height="${(rh - 2.4).toFixed(1)}" fill="#ffffff"/>`;
+        const txtCol = rIdx === 0 ? '#0f172a' : '#0369a1';
+        const fWeight = rIdx === 0 ? '700' : '600';
+        tablePatchSvg += `<text x="${xMid}" y="${(ry + rh / 2 + 3.5).toFixed(1)}" font-size="8" font-weight="${fWeight}" fill="${txtCol}" text-anchor="middle" style="pointer-events:none;">${escSvg(trunc(newVals[rIdx], 18))}</text>`;
+        ry += rh;
+      }
+    });
+
+    if (tablePatchSvg) {
+      svg = svg.replace('</svg>', `${tablePatchSvg}</svg>`);
+    }
+    return svg;
+  };
+
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    renderAll();
+  }
+})();
 </script>
 </body>
 </html>
