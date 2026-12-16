@@ -17673,18 +17673,18 @@ setTimeout(() => {
   }
 })();
 /* ============================================================================
-   28. MODUL (KOMPLETNÝ — PRESNÉ SPÁJANIE CIEST + PRENOS "HADOM" HORE DO NOVÉHO POĽA
-       + AUTOMATICKÉ ZALAMOVANIE DLHÝCH STĹPCOV PRE A4 TLAČ + MEDZIODBOČKY & ČISTÉ A2):
-       1. Oprava X-súradníc pri prepojení stĺpcov bez spodných svoriek (napr. KT1 16 -> KA3 13)
-       2. Zákaz zmenšovania prvkov: plná čitateľná veľkosť pre A4/A3 + prenos pokračovania
-          cesty ZOSPODU HORE do nového susedného poľa (presne v medzere stĺpcov bez kríženia!)
-       3. 1-klik rozdelenie dlhého stĺpca (>3 prvky) do nového poľa + automatický posun polí napravo
-       4. Voľné odskakovanie a návratové uzly ● z/do ktoréhokoľvek prvku (KA2, KT1, KA3, KM1...)
-       5. Čisté ukončenie cievok A1–A2 (nikdy na svorky -X; A2 ide do uzla ● na N alebo klemou A2)
+   28. MODUL (SYMETRICKÉ ZAROVNANIE POLÍ + SPOJENIE MODREJ N(FI) BEZ PREŤATIA CIEVKY):
+       1. Prenos do nového poľa ("Vyjsť HORE") NIKDY nejde nad chránenú lištu N(FI),
+          ale zarovná prvky do čistej symetrickej roviny POD modrú lištu N(FI) (y = 268 / roveň suseda),
+          takže modrá lišta N(FI) nikdy nepretne cievku ani kontakt!
+       2. Modrá chránená lišta N(FI) (2P aj 4P chránič!) sa automaticky predĺži a spojí
+          s modrým vodičom A2 cievky (napr. KM3 v stĺpci 6) presným uzlom ●!
+       3. Symetrické zarovnanie vedľajších odbočiek (stĺpce 5, 6, 7 v jednej úhľadnej rovine
+          namiesto rozhádzaného skákania hore-dole!) + 100 % presné X-spoje kontaktov.
 ============================================================================ */
-(function initModule28WrapToNewFieldAndExactBridges() {
+(function initModule28SymmetricLayoutAndCleanN() {
   const bTitle = document.querySelector('.brand-title');
-  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.8 (Prenos ciest do nového poľa, presné spoje & uzly)';
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v2.8.2 (Symetrické polia & Čisté prepojenie N lišty)';
 
   const st = document.createElement('style');
   st.textContent = `
@@ -17740,12 +17740,9 @@ setTimeout(() => {
 })();
 
 /* ============================================================================
-   1. DYNAMICKÝ POČET POLÍ NA LISTE (AUTOMATICKY ROZŠÍRI LIST AJ NAD 10 POLÍ, KEĎ TREBA!)
-      + PRAVIDLO CIEVKY (Z CIEVKY A1/A2 SA NIKDY NEVYCHÁDZA NA SPODNÉ SVORKY -X!)
+   1. PRAVIDLO CIEVKY + ZISTENIE SKUTOČNEJ CHRÁNENEJ LIŠTY N(FI) PRE CELÚ SKUPINU
 ============================================================================ */
-(function enableDynamicFieldsAndCoilRule() {
-  // Ak používateľ pokračuje do nového poľa a má už 10 polí, dovoľ až 14 polí na liste (s automatickým prispôsobením šírky poľa),
-  // aby nemusel trhať rozbehnutú ovládaciu/spínanú kaskádu!
+(function enforceCoilRuleM28() {
   const _prevHasBot = window.hasBottomTerminalOutput;
   window.hasBottomTerminalOutput = function(it, sheet) {
     if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) return false;
@@ -17763,7 +17760,69 @@ setTimeout(() => {
   };
 })();
 
-/* Presný výpočet SKUTOČNEJ X-súradnice fázových vodičov stĺpca (opravuje rozpojenú čiaru KT1 16 -> KA3 13!) */
+/* Nájde prúdový chránič (2P alebo 4P), pod ktorý patrí koreňový istič tejto kaskády (napr. FI2 pred FA6!) */
+function hcFindRootRcdForCascadeItem(it, sheet) {
+  if (!it || !sheet || !Array.isArray(sheet.items)) return null;
+  if (it._rcd2pParent) return it._rcd2pParent;
+  if (it._rcd2pCascadeRef) return it._rcd2pCascadeRef;
+
+  let cur = it;
+  const seen = new Set();
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    if (cur._rcd2pParent) return cur._rcd2pParent;
+    if (cur.parentRcdId) {
+      const foundRcd = sheet.items.find(x => x.id === cur.parentRcdId && (x.kind === 'RCD' || x.kind === 'RCD_2P_RENDER'));
+      if (foundRcd) return foundRcd;
+    }
+    if (!cur.parentFeederId) break;
+    cur = sheet.items.find(x => x.id === cur.parentFeederId);
+  }
+
+  // Ak má list nejaký chránič FI vľavo, pod ktorým sú susedné ističe, skontroluj ešte mastera
+  const master = typeof hcGetParallelMasterItem === 'function' ? hcGetParallelMasterItem(it, sheet) : null;
+  if (master && master._rcd2pParent) return master._rcd2pParent;
+  if (master && master.parentRcdId) {
+    return sheet.items.find(x => x.id === master.parentRcdId && (x.kind === 'RCD' || x.kind === 'RCD_2P_RENDER')) || null;
+  }
+  return null;
+}
+
+/* Zistí presnú Y súradnicu modrej N lišty pre daný stĺpec (hlavná N vs. 2P RCD N=244 vs. 4P RCD N=246/234)
+   a minimálnu bezpečnú Y hladinu POD všetkými lištami, aby ŽIADNY prvok nikdy nevyletel do lišty! */
+function hcResolveSafeTopAndNeutralY(it, sheet, busY, rcdBusMap, is1F, is3PMode) {
+  const rcdObj = hcFindRootRcdForCascadeItem(it, sheet);
+  const anyRcdOnSheet = (sheet?.items || []).some(x => x.kind === 'RCD' || x.kind === 'RCD_2P_RENDER' || x._rcd2pParent);
+
+  let tapNY = busY ? busY.N : (is1F ? 86 : 104);
+  let rcdTypeInfo = null;
+
+  if (rcdObj) {
+    const is2P = countPolesNum(rcdObj.poles) <= 2 || rcdObj.kind === 'RCD_2P_RENDER';
+    if (is2P) {
+      if (rcdObj.hasN !== false) {
+        tapNY = 244;
+        rcdTypeInfo = { rcd: rcdObj, is2P: true, nY: 244, lY: 232 };
+      }
+    } else if (rcdBusMap && rcdBusMap[rcdObj.id]) {
+      tapNY = rcdBusMap[rcdObj.id].subBusY.N;
+      rcdTypeInfo = { rcd: rcdObj, is2P: false, nY: tapNY, lY: rcdBusMap[rcdObj.id].subBusY.L1 };
+    } else {
+      tapNY = (!is3PMode || is1F) ? 234 : 246;
+      rcdTypeInfo = { rcd: rcdObj, is2P: false, nY: tapNY, lY: (!is3PMode || is1F) ? 220 : 214 };
+    }
+  }
+
+  // KĽÚČOVÉ PRE ÚHĽADNOSŤ A BEZPEČNOSŤ LIŠTY N:
+  // Ak je stĺpec pod chráničom (alebo na liste beží chránená podzbernica v hladine 214..246),
+  // horná hrana 1. prvku v novom poli MUSÍ začínať POD modrou lištou N(FI) (minimálne y = 272, alebo symetricky v rovine s prvou vetvou ~324)!
+  // Nikdy nie na y = 190, kde by modrá lišta N(FI) preťala cievku KM3!
+  const safeClearTopY = (rcdObj || anyRcdOnSheet) ? 276 : 192;
+
+  return { tapNY, rcdTypeInfo, safeClearTopY };
+}
+
+/* Presná X-súradnica fázových vodičov stĺpca */
 function hcGetExactColumnPhaseXs(item, colIdx, colAreaX, colW, is3PMode, is1F, zoneEarth, sheet) {
   const xMid = colAreaX + colIdx * colW + colW / 2;
   if (!is3PMode) {
@@ -17772,7 +17831,6 @@ function hcGetExactColumnPhaseXs(item, colIdx, colAreaX, colW, is3PMode, is1F, z
   const showBot = window.hasBottomTerminalOutput(item, sheet);
   const phasePoles = is1F ? ['L1'] : (Array.isArray(item.phases) && item.phases.length ? [...item.phases] : ['L1', 'L2', 'L3']);
 
-  // Skontroluj aj vnútornú potrebu N (trafo / zdroj / 230V cievka v hlavnom stĺpci), presne ako to robí kreslič stĺpca!
   const slots = (typeof hcGetPowerChainArray === 'function' ? hcGetPowerChainArray(item) : []).filter(s => s && s.type);
   const lastSlot = slots[slots.length - 1];
   const endsWith230CoilInBranch = Boolean(item.tapAfterBreakerOnly && lastSlot && ['COIL_KM', 'TIME_RELAY', 'AUX_RELAY'].includes(lastSlot.type) && lastSlot.wireRole !== 'CONTACT_PASS');
@@ -17791,7 +17849,7 @@ function hcGetExactColumnPhaseXs(item, colIdx, colAreaX, colW, is3PMode, is1F, z
 }
 
 /* ============================================================================
-   2. VÝPOČET VŠETKÝCH BODOV ODBOČENIA V STĹPCI + REŽIM "PRENOS HORE DO NOVÉHO POĽA (WRAP_TOP)"
+   2. VÝPOČET MEDZIBODOV V STĹPCI + SYMETRICKÉ ROZMIESTNENIE VEDĽAJŠÍCH POLÍ
 ============================================================================ */
 function hcComputeAllNodePointsInColumn(it, sheet, rcdBusMap, layoutMemo) {
   const lay = (layoutMemo && layoutMemo[it.id])
@@ -17808,7 +17866,7 @@ function hcComputeAllNodePointsInColumn(it, sheet, rcdBusMap, layoutMemo) {
     {
       code: 'AFTER_SOURCE_SLOT1',
       label: `🔽 Hneď ZA 1. prvkom ${it.tag}${slots[0] ? ' (pred ' + (slots[0].tag || '2. prvkom') + ')' : ''}`,
-      y: lay.afterSlot1Y + 7
+      y: lay.afterSlot1Y + 8
     }
   ];
 
@@ -17824,7 +17882,6 @@ function hcComputeAllNodePointsInColumn(it, sheet, rcdBusMap, layoutMemo) {
     let rawTotalH = firstGapRaw + slotBaseH(slots[0].type);
     for (let i = 1; i < slots.length; i++) rawTotalH += stepGapRaw + slotBaseH(slots[i].type);
     const maxAvailH = Math.max(95, (!showBot ? 452 : 428) - lay.afterSlot1Y);
-    // Drž čitateľnú veľkosť pre A4 (žiadne extrémne zmenšovanie)
     const scaleY = rawTotalH > maxAvailH ? Math.max(0.72, maxAvailH / rawTotalH) : 1;
 
     let curY = lay.afterSlot1Y;
@@ -17874,38 +17931,44 @@ function hcResolveExactTapY(branchItem, srcItem, sheet, rcdBusMap, layoutMemo) {
   return pts[pts.length - 1]?.y || 310;
 }
 
-/* Zistí, či sa má stĺpec preniesť HORE na začiatok nového poľa ("had" zospodu hore podľa červenej čiary!):
-   - Ak má zapnuté `wrapToTopOfField = true`, ALEBO
-   - Ak by bod odbočenia zo zdroja bol už príliš nízko (y >= 340), takže by sa zariadenia v novom poli tlačili pri svorkách a na A4 by neboli čitateľné! */
-function hcShouldWrapBranchToTopOfNewField(it, srcItem, tapY) {
-  if (!it || !srcItem) return false;
-  if (it.wrapToTopOfField === true) return true;
-  if (it.wrapToTopOfField === false) return false;
-  return tapY >= 340; // Automatické prehodenie hore do nového poľa, keď predchádzajúci stĺpec došiel dole!
+/* Režim výškového zarovnania vedľajšieho poľa:
+   - 'SYMMETRIC' (PREDVOLENÉ PRE ÚHĽADNOSŤ!): Všetky vedľajšie polia (stĺpce 5, 6, 7...) začínajú v JEDNEJ
+     čistej symetrickej vodorovnej línii POD chránenou lištou N(FI) (napr. y = 322 alebo y = 278)!
+     Keď odbočuješ zo spodku nižšieho prvku (napr. spod KT5 do stĺpca 6 alebo 7), čiara v medzere polí
+     úhľadne vystúpi hore do tejto symetrickej roviny — nič neskáče hore-dole a nič nepretína N lištu!
+   - 'STEP_DOWN' : Klasický schodík priamo vodorovne pod bodom odbočenia (ak máš len 1 krátku odbočku). */
+function hcGetBranchAlignMode(it, srcItem, tapY) {
+  if (it.fieldAlignMode) return it.fieldAlignMode;
+  if (it.wrapToTopOfField === true) return 'SYMMETRIC';
+  // Ak by schodík padol nízko (tapY >= 325, ako KT6 v stĺpci 7 na fotke!), automaticky ho zarovnaj symetricky do roviny!
+  if (tapY >= 325) return 'SYMMETRIC';
+  if (it.wrapToTopOfField === false) return 'STEP_DOWN';
+  return 'SYMMETRIC';
 }
 
-/* ============================================================================
-   3. AKCIE PRE POUŽÍVATEĽA:
-      - Preniesť pokračovanie cesty HORE do nového vedľajšieho poľa (aj posunúť všetky ďalšie polia!)
-      - Rozdeliť dlhý stĺpec (>3 zariadenia pod sebou) na 2 čitateľné polia vedľa seba ("hadom")
-      - Prepínať ľubovoľnú vetvu medzi "Schodík vodorovne" a "⤴️ Hore do nového poľa"
-============================================================================ */
-window.hcSetBranchWrapToTopMode = function(branchId, wrapBool) {
+window.hcSetBranchAlignMode = function(branchId, alignMode) {
   const sh = getActiveSheet();
   const br = (sh?.items || []).find(x => x.id === branchId);
   if (!br) return;
-  br.wrapToTopOfField = Boolean(wrapBool);
+  br.fieldAlignMode = alignMode; // 'SYMMETRIC' | 'TOP_SAFE' | 'STEP_DOWN'
+  br.wrapToTopOfField = (alignMode !== 'STEP_DOWN');
   saveLocal();
   renderAll();
 };
 
-/* Vytvorenie nového poľa napravo (automaticky posunie všetky existujúce polia za ním doprava!)
-   s voľbou presného uzla odbočenia a režimu `wrapToTop` (zospodu/z uzla HORE na vrch nového poľa!) */
-window.hcSpawnNewFieldFromNode = function(sourceItemId, tapCode, wrapToTop, keepSourceTerminals) {
+// Spätná kompatibilita pre prípadné staršie volanie
+window.hcSetBranchWrapToTopMode = function(branchId, wrapBool) {
+  window.hcSetBranchAlignMode(branchId, wrapBool ? 'SYMMETRIC' : 'STEP_DOWN');
+};
+
+/* ============================================================================
+   3. AKCIE PRE VYTVÁRANIE A ROZDEĽOVANIE POLÍ
+============================================================================ */
+window.hcSpawnNewFieldFromNode = function(sourceItemId, tapCode, wrapSymmetric, keepSourceTerminals) {
   const sh = getActiveSheet();
   if (!sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
   if (sh.items.length >= 14) {
-    return alert('Tento list má už 14 polí. Pre zachovanie čitateľnosti na A4/A3 pridaj ďalší list.');
+    return alert('Tento list má už 14 polí. Pre čitateľnosť pridaj ďalší list.');
   }
 
   const srcIdx = sh.items.findIndex(x => x.id === sourceItemId);
@@ -17913,14 +17976,8 @@ window.hcSpawnNewFieldFromNode = function(sourceItemId, tapCode, wrapToTop, keep
   const src = sh.items[srcIdx];
   const master = typeof hcGetParallelMasterItem === 'function' ? hcGetParallelMasterItem(src, sh) : src;
 
-  // Ak ide o čisté pokračovanie dlhej cesty z konca poľa do nového poľa (keepSourceTerminals === false),
-  // skry spodné svorky na zdrojovom poli (aby prúd plynulo prešiel hadom hore do nového poľa bez falošnej svorky);
-  // ak chce používateľ AJ svorku dole AJ pokračovať do nového poľa (keepSourceTerminals === true), nechaj KEEP!
-  if (keepSourceTerminals === false) {
-    src.bottomMode = 'HIDE';
-  } else if (keepSourceTerminals === true) {
-    src.bottomMode = 'KEEP';
-  }
+  if (keepSourceTerminals === false) src.bottomMode = 'HIDE';
+  else if (keepSourceTerminals === true) src.bottomMode = 'KEEP';
 
   const allItems = (project.sheets || []).flatMap(s => s.items || []);
   const usedTags = new Set(), usedTerms = new Set(), usedMarks = new Set();
@@ -17950,7 +18007,8 @@ window.hcSpawnNewFieldFromNode = function(sourceItemId, tapCode, wrapToTop, keep
     tapAfterBreakerOnly: true,
     isCascadeBranch: true,
     branchTapPoint: tapCode || 'AFTER_SOURCE_END',
-    wrapToTopOfField: Boolean(wrapToTop),
+    fieldAlignMode: wrapSymmetric ? 'SYMMETRIC' : 'STEP_DOWN',
+    wrapToTopOfField: Boolean(wrapSymmetric),
     parJoinLoadToSource: false,
     returnTargetId: src.id,
     parSwapPhases: false,
@@ -17979,7 +18037,6 @@ window.hcSpawnNewFieldFromNode = function(sourceItemId, tapCode, wrapToTop, keep
   newCol.typeLabel = autoModelByBrand(newCol);
   newCol.rating = formatRatingShort(newCol);
 
-  // Vlož hneď na pozíciu za aktuálne pole (alebo za jeho doterajšie deti) -> všetky polia napravo sa automaticky posunú o 1 doprava!
   let insertPos = srcIdx + 1;
   sh.items.forEach((x, idx) => {
     if (x.parentFeederId === src.id && idx >= insertPos) insertPos = idx + 1;
@@ -17991,9 +18048,6 @@ window.hcSpawnNewFieldFromNode = function(sourceItemId, tapCode, wrapToTop, keep
   renderAll();
 };
 
-/* 1-KLIK ROZDELENIE DLHÉHO STĹPCA DO NOVÉHO POĽA VEDĽA ("HADOM" PRE ČITATEĽNOSŤ NA A4!):
-   Ak máš pod sebou napr. 5–10 prvkov, nechá prvé 3 prvky v tomto stĺpci a zvyšné prvky
-   automaticky presunie HORE do nového susedného poľa s čistou prepojovacou čiarou zospodu hore! */
 window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2) {
   const sh = getActiveSheet();
   if (!sh || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sh))) return;
@@ -18002,11 +18056,9 @@ window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2)
   const src = sh.items[srcIdx];
   const slots = hcGetPowerChainArray(src).filter(s => s && s.type);
   if (slots.length <= maxKeepInFirstCol) {
-    return alert('Tento stĺpec má len ' + (slots.length + 1) + ' prvky pod sebou — na prenos do ďalšieho poľa pridaj viac prvkov alebo klikni na „⤴️ Pokračovať HORE v novom poli“.');
+    return alert('Tento stĺpec má len ' + (slots.length + 1) + ' prvky pod sebou.');
   }
-  if (sh.items.length >= 14) {
-    return alert('Tento list má už 14 polí. Pridaj nový list.');
-  }
+  if (sh.items.length >= 14) return alert('Tento list má už 14 polí.');
 
   const staySlots = slots.slice(0, maxKeepInFirstCol);
   const moveSlots = slots.slice(maxKeepInFirstCol);
@@ -18016,27 +18068,16 @@ window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2)
   const hadBotTerms = window.hasBottomTerminalOutput(src, sh);
   const origTerm = src.term;
 
-  // V prvom poli nechaj iba prvé prvky a vypni spodné svorky (pretože cesta pokračuje hadom hore do nového poľa!)
   src.chainSlots = staySlots;
   hcSyncLegacySlotsFromChain(src);
   src.bottomMode = 'HIDE';
 
-  // Mapuj 1. presúvaný prvok na hlavu nového poľa
   const blockToHeadMap = {
-    'CONTACTOR':     'CONTACTOR_ONLY',
-    'KA_CONTACT_NO': 'KA_CONTACT_NO',
-    'KA_CONTACT_NC': 'KA_CONTACT_NC',
-    'KT_CONTACT_NO': 'KT_CONTACT_NO',
-    'KT_CONTACT_NC': 'KT_CONTACT_NC',
-    'TIME_RELAY':    'TIME_RELAY',
-    'AUX_RELAY':     'AUX_RELAY',
-    'COIL_KM':       'COIL_KM_STANDALONE',
-    'TRAFO':         'TRAFO_CTRL',
-    'PSU_24V':       'PSU_24V_STANDALONE',
-    'METER':         'METER_ONLY',
-    'THERMAL':       'THERMAL_ONLY',
-    'FUSE_FU':       'FUSE_CTRL',
-    'SWITCH':        'MAIN_SW'
+    'CONTACTOR': 'CONTACTOR_ONLY', 'KA_CONTACT_NO': 'KA_CONTACT_NO', 'KA_CONTACT_NC': 'KA_CONTACT_NC',
+    'KT_CONTACT_NO': 'KT_CONTACT_NO', 'KT_CONTACT_NC': 'KT_CONTACT_NC', 'TIME_RELAY': 'TIME_RELAY',
+    'AUX_RELAY': 'AUX_RELAY', 'COIL_KM': 'COIL_KM_STANDALONE', 'TRAFO': 'TRAFO_CTRL',
+    'PSU_24V': 'PSU_24V_STANDALONE', 'METER': 'METER_ONLY', 'THERMAL': 'THERMAL_ONLY',
+    'FUSE_FU': 'FUSE_CTRL', 'SWITCH': 'MAIN_SW'
   };
   const newHeadKind = blockToHeadMap[firstMoved.type] || 'CONTACTOR_ONLY';
   const is3Ph = project.supply.phaseSystem !== '1F_230' && countPolesNum(src.poles) >= 3;
@@ -18049,7 +18090,8 @@ window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2)
     tapAfterBreakerOnly: true,
     isCascadeBranch: true,
     branchTapPoint: 'AFTER_SOURCE_END',
-    wrapToTopOfField: true, // KĽÚČOVÉ: vyjde zospodu src a prejde HORE na vrch nového poľa!
+    fieldAlignMode: 'SYMMETRIC',
+    wrapToTopOfField: true,
     parJoinLoadToSource: false,
     returnTargetId: src.id,
     parSwapPhases: false,
@@ -18073,7 +18115,7 @@ window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2)
     nThroughPole: false,
     hasPE: Boolean(src.hasPE),
     term: origTerm,
-    circuit: `${src.circuit || 'CESTA'} (2. časť)`,
+    circuit: `${src.circuit || 'CESTA'} (pokrač.)`,
     cable: src.cable || 'CYKY-J 3x2,5',
     mark: src.mark || 'W',
     room: src.room || 'ZARIADENIE'
@@ -18084,10 +18126,7 @@ window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2)
   contCol.typeLabel = autoModelByBrand(contCol);
   contCol.rating = formatRatingShort(contCol);
 
-  // Vsuň nové pokračovacie pole hneď napravo za src (všetky ďalšie polia sa posunú doprava!)
   sh.items.splice(srcIdx + 1, 0, contCol);
-
-  // Ak nejaké neskoršie vetvy predtým odbočovali z konca src, preves ich na koniec nového pokračovacieho poľa
   sh.items.forEach(ch => {
     if (ch.id !== contCol.id && ch.parentFeederId === src.id && ch.branchTapPoint === 'AFTER_SOURCE_END') {
       ch.parentFeederId = contCol.id;
@@ -18100,7 +18139,8 @@ window.hcSplitOverflowChainToNextField = function(itemId, maxKeepInFirstCol = 2)
 };
 
 window.hcSpawnBranchAtExactTapCode = function(sourceItemId, tapCode, joinBackToCode) {
-  window.hcSpawnNewFieldFromNode(sourceItemId, tapCode, false, true);
+  // Predvolene vytváraj každú ďalšiu vetvu SYMETRICKY zarovnanú!
+  window.hcSpawnNewFieldFromNode(sourceItemId, tapCode, true, true);
   if (joinBackToCode) {
     const sh = getActiveSheet();
     const created = sh?.items.find(x => x.id === project.selectedId);
@@ -18140,15 +18180,16 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
 };
 
 /* ============================================================================
-   4. HLAVNÝ KRESLIACI ENGINE MODULU 28:
-      A) 100 % presné spojenie každého mostíka (KT1 16 -> KA3 13) podľa skutočných X-súradníc oboch polí!
-      B) Čistý "HAD" (WRAP_TOP): zo spodku/uzla predchádzajúceho poľa ide čiara do medzistĺpcovej
-         medzery, vyjde HORE nad úroveň prvkov (y = 172) a zhora vstúpi do nového poľa (devTopY = 192)!
-      C) Dynamická podpora až 14 polí na liste (ak je na liste >10 polí, automaticky zúži šírku stĺpca)
-      D) Čisté A2 cievky na modrú lištu N s uzlom ● (alebo klemou A2 doľava)
+   4. HLAVNÝ KRESLIACI ENGINE MODULU 28 (SYMETRIA POLÍ + AUTOMATICKÉ PREDĹŽENIE MODREJ N(FI) LIŠTY!):
+      - Všetky vedľajšie polia под jedným ističom (stĺpce 5, 6, 7...) sa v režime SYMMETRIC
+        zarovnajú do JEDNEJ čistej vodorovnej roviny (napr. na roveň 1. odbočky KA2 = y ~ 325,
+        alebo pri dlhých stĺpcoch s >2 prvkami na bezpečnú hornú líniu POD N(FI) = y ~ 280),
+        takže:
+        1) Modrá lišta N(FI) (y=244/246) beží čisto NAD všetkými kontaktmi a cievkami (nikdy nepretne KM3!)
+        2) Modrá lišta N(FI) sa automaticky dotiahne až nad stĺpec s cievkou KM3 a spojí sa uzlom ●!
+        3) Stĺpce 5, 6, 7 sú úhľadne zarovnané vedľa seba, nie rozhádzané hore-dole!
 ============================================================================ */
-(function installModule28MasterDrawingEngine() {
-  // 1. Vertikálny layout: ak sa pole prenáša HORE (wrapToTop), začína pekne hore na devTopY = 192 (alebo 262 pod chráničom), nie utopené dole!
+(function installModule28SymmetricDrawingEngine() {
   const _prevVertLay = window.computeColumnVerticalLayout;
   window.computeColumnVerticalLayout = function(it, sheet, rcdBusMap, memo = {}) {
     if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) {
@@ -18162,23 +18203,52 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
       if (parent && parent.id !== it.id) {
         const pLay = window.computeColumnVerticalLayout(parent, sheet, rcdBusMap, memo);
         const exactTapY = hcResolveExactTapY(it, parent, sheet, rcdBusMap, { ...memo, [parent.id]: pLay });
-        const doWrapTop = hcShouldWrapBranchToTopOfNewField(it, parent, exactTapY);
+        const alignMode = hcGetBranchAlignMode(it, parent, exactTapY);
+
+        const is1F = project.supply?.phaseSystem === '1F_230';
+        const is3P = project.mode === '3P';
+        const { safeClearTopY } = hcResolveSafeTopAndNeutralY(it, sheet, null, rcdBusMap, is1F, is3P);
+
+        // Nájdi referenčnú výšku 1. vedľajšej vetvy pod hlavným ističom (napr. stĺpca 5 s KA2, kde devTopY = ~323),
+        // aby boli stĺpce 5, 6, 7 v JEDNEJ SYMETRICKEJ ROVINE!
+        const master = typeof hcGetParallelMasterItem === 'function' ? hcGetParallelMasterItem(it, sheet) : parent;
+        const mLay = master && master.id !== it.id ? window.computeColumnVerticalLayout(master, sheet, rcdBusMap, memo) : pLay;
+        const firstTierSymmetricY = Math.max(safeClearTopY, Math.min(324, mLay.afterSlot1Y + 23));
+
+        // Ak má tento stĺpec v sebe veľa prvkov (3 a viac), daj ho na hornú bezpečnú líniu pod N(FI) (y = 278),
+        // aby sa pohodlne zmestil nad svorky; ak má 1–2 prvky (ako KT1+KM3 alebo KT6), zarovnaj ho presne do symetrickej línie firstTierSymmetricY (324) so stĺpcom 5 (KA2)!
+        const mySlotsCnt = (typeof hcGetPowerChainArray === 'function' ? hcGetPowerChainArray(it) : []).filter(s => s && s.type).length;
 
         let newDevTopY;
-        if (doWrapTop) {
-          // Zisti, či v tomto poli hore nebeží chránená lišta FI (y=232..246) — ak áno, začni tesne pod ňou na y=262, inak vysoko hore na y=190!
-          const root = typeof getChainRootItem === 'function' ? getChainRootItem(it, sheet) : it;
-          const underRcdBus = Boolean(root?.parentRcdId || it.parentRcdId);
-          newDevTopY = underRcdBus ? 262 : 190;
-        } else if (it.branchTapPoint === 'BEFORE_SOURCE_HEAD') {
-          newDevTopY = pLay.devTopY;
+        let useUpwardChannel = false;
+
+        if (alignMode === 'TOP_SAFE') {
+          newDevTopY = safeClearTopY; // ~276 (bezpečne POD modrou lištou N(FI) = 244/246!)
+          useUpwardChannel = (newDevTopY <= exactTapY + 8);
+        } else if (alignMode === 'SYMMETRIC') {
+          const targetSymY = mySlotsCnt >= 2 ? Math.max(safeClearTopY, 286) : firstTierSymmetricY;
+          // Ak odbočujeme priamo spod hlavného ističa FA6 (exactTapY ~ 315), klesni normálne 15px pod mostík;
+          // ak odbočujeme z nižšieho prvku (napr. spod KT5 v stĺpci 5 na y ~ 400), VYSTÚP v medzere polí hore do symetrickej roviny targetSymY!
+          if (parent.id === master?.id && exactTapY <= targetSymY + 5) {
+            newDevTopY = Math.max(safeClearTopY, exactTapY + 15);
+            useUpwardChannel = false;
+          } else {
+            newDevTopY = targetSymY;
+            useUpwardChannel = (newDevTopY <= exactTapY + 10);
+          }
         } else {
-          newDevTopY = Math.min(392, exactTapY + 15);
+          // STEP_DOWN (krátky schodík pod uzlom, ale nikdy pod 390)
+          if (it.branchTapPoint === 'BEFORE_SOURCE_HEAD') {
+            newDevTopY = Math.max(safeClearTopY, pLay.devTopY);
+          } else {
+            newDevTopY = Math.min(390, Math.max(safeClearTopY, exactTapY + 15));
+            useUpwardChannel = (exactTapY > 376);
+          }
         }
 
         const shift = newDevTopY - res.devTopY;
         res.tapFromParentY = exactTapY;
-        res.isWrappedToTop = doWrapTop;
+        res.isWrappedToTop = useUpwardChannel;
         res.devTopY = newDevTopY;
         res.afterSlot1Y += shift;
         res.chainOutY += shift;
@@ -18191,7 +18261,7 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
   const prev1P = window.drawFeederColumn1P;
   const prev3P = window.drawFeederColumn3P;
 
-  function wrapColumnWithExactBridgeAndSnake(origFn, is3PMode) {
+  function wrapSymmetricColumnDrawer(origFn, is3PMode) {
     return function(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth) {
       if (!it || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) {
         return origFn(it, myIdx, sheet, xLeft, xMid, colW, busY, rcdFeed, rcdBusMap, layoutMemo, cols, is1F, earth);
@@ -18207,21 +18277,11 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
       const srcItem = srcIdx >= 0 ? sheet.items[srcIdx] : null;
       const isBranch = Boolean(srcItem && srcIdx !== myIdx && (it.tapAfterBreakerOnly || it.isCascadeBranch));
 
-      // Pri vetvách (tapAfterBreakerOnly / isCascadeBranch) VYPNEME starý nepresný horný mostík z Modulu 19
-      // (ktorý netrafil X os kontaktu KT1 16 a nevedel robiť "hada" zospodu hore!) a vykreslíme 100 % presný mostík nižšie!
-      const savedParentFeeder = it.parentFeederId;
       const savedParJoin = it.parJoinLoadToSource;
       const savedHasN = it.hasN;
       const drawCleanCustomA2N = Boolean(endsWith230Coil && it.tapAfterBreakerOnly);
 
-      if (isBranch) {
-        it.parentFeederId = ''; // zabráni M19 kresliť starý posunutý mostík alebo zvod z hornej zbernice? Pozor: pri parentFeederId='' by M19 nakreslil zvod z hornej zbernice!
-      }
-      // Namiesto vymazania parentFeederId necháme parentFeederId a len potom čisto nahradíme ten prvý horný prepojovací <path> + zvislú čiaru na zdroji našou 100 % presnou trasou!
-      it.parentFeederId = savedParentFeeder;
-      if (isBranch && it.parJoinLoadToSource) {
-        it.parJoinLoadToSource = false; // spodný návratový uzol nakreslíme sami s presnými X súradnicami!
-      }
+      if (isBranch && it.parJoinLoadToSource) it.parJoinLoadToSource = false;
       if (drawCleanCustomA2N) it.hasN = false;
 
       let svg = '';
@@ -18238,32 +18298,34 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
       const phasePoles = is1F ? ['L1'] : (Array.isArray(it.phases) && it.phases.length ? [...it.phases] : ['L1', 'L2', 'L3']);
       const pColOf = (p) => p === 'L1' ? cols.COL_L1 : (p === 'L2' ? cols.COL_L2 : cols.COL_L3);
 
-      // A) NAHRAĎ STARÝ HORNÝ PREPOJ MEDZI STĹPCOM srcIdx A myIdx PRESNÝM PREPOJOM (KT1 16 -> KA3 13 ALEBO "HADOM" HORE DO NOVÉHO POĽA!)
+      // A) PRESNÝ A SYMETRICKÝ PREPOJ MEDZI STĹPCOM srcIdx A myIdx
       if (isBranch && srcItem) {
         const srcLay = layoutMemo[srcItem.id] || window.computeColumnVerticalLayout(srcItem, sheet, rcdBusMap, layoutMemo);
         const srcZoneEarth = (earth === 'TN-C-S' && splitIdx >= 0 && srcIdx < splitIdx) ? 'TN-C' : earth;
         const srcXs = hcGetExactColumnPhaseXs(srcItem, srcIdx, colAreaX, colW, is3PMode, is1F, srcZoneEarth, sheet);
         const dstXs = hcGetExactColumnPhaseXs(it, myIdx, colAreaX, colW, is3PMode, is1F, zoneEarth, sheet);
 
-        // Vymaž zo začiatku `svg` starý nepresný horný prívodný blok, ktorý nakreslil Modul 19 (všetko pred samotným symbolom na devTopY)
-        // V M19 je prívod z parentFeederId vždy na úplnom začiatku reťazca `svg` (končí `L ${dstPx} ${devTopY}" fill="none".../>`)
+        // Odstráň zo začiatku `svg` starý posunutý mostík z Modulu 19
         const devTopStr = String(lay.devTopY);
         const endOfOldBridgeRe = new RegExp(`^[\\s\\S]*?L\\s+[0-9.]+\\s+${devTopStr.replace('.', '\\.')}"\\s+fill="none"\\s+stroke="[^"]+"\\s+stroke-width="[^"]+"\\/>(?:\\s*<line[^>]*\\/>\\s*<text[^>]*>[^<]*<\\/text>)?`);
         svg = svg.replace(endOfOldBridgeRe, '');
 
         const tapY = hcResolveExactTapY(it, srcItem, sheet, rcdBusMap, layoutMemo);
-        const doWrapTop = Boolean(lay.isWrappedToTop);
+        const doUpwardChannel = Boolean(lay.isWrappedToTop) || (lay.devTopY <= tapY + 8);
 
-        // Zisti, odkiaľ vychádza zvislý vodič na zdroji po bod tapY (aby pod kontaktom KT1 svorka 16 nikdy nechýbal zvislý kúsok po bod odbočenia!)
         const srcWireStartY = tapY < srcLay.devTopY
           ? Math.max(80, tapY - 8)
           : (tapY <= srcLay.afterSlot1Y + 12 ? srcLay.afterSlot1Y : srcLay.chainOutY);
 
-        // Kresli plný uzol ● na zdroji iba vtedy, keď zdroj z toho bodu pokračuje aj inam (dole na ďalší prvok, dole na vlastné svorky -X, alebo do viacerých vetiev)!
+        // Uzol ● na zdroji kresli vtedy, keď z toho istého bodu pokračuje prúd aj ďalej (dole alebo do ďalšej vetvy, ako na KT5 do stĺpca 6 aj stĺpca 7!)
+        const siblingsAtSameTap = sheet.items.filter(ch =>
+          ch.parentFeederId === srcItem.id && Math.abs(hcResolveExactTapY(ch, srcItem, sheet, rcdBusMap, layoutMemo) - tapY) <= 3
+        );
         const srcContinuesBelowTap = (tapY < srcLay.chainOutY - 1) ||
           window.hasBottomTerminalOutput(srcItem, sheet) ||
-          sheet.items.filter(ch => ch.parentFeederId === srcItem.id && hcResolveExactTapY(ch, srcItem, sheet, rcdBusMap, layoutMemo) >= tapY - 1).length > 1;
+          siblingsAtSameTap.length > 1;
 
+        // Ak zo spodku jedného poľa (napr. KT5 v stĺpci 5) idú 2 vetvy (stĺpec 6 a stĺpec 7), každá dostane svoj vlastný čistý medzistĺpcový kanál bez lepenia čiar na seba!
         let bridgeSvg = '';
         srcXs.forEach((sPx, i) => {
           if (i >= dstXs.length) return;
@@ -18271,7 +18333,6 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
           const col = is3PMode ? pColOf(phasePoles[i] || 'L1') : cols.COL_L1;
           const sw = is3PMode ? '1.35' : '1.5';
 
-          // 1) Spoj od spodnej svorky zdrojového kontaktu (napr. KT1 svorka 16) presne po bod odbočenia tapY!
           if (tapY > srcWireStartY) {
             bridgeSvg += `<line x1="${sPx}" y1="${srcWireStartY}" x2="${sPx}" y2="${tapY + i * 4.5}" stroke="${col}" stroke-width="${sw}"/>`;
           }
@@ -18279,20 +18340,15 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
             bridgeSvg += `<circle cx="${sPx}" cy="${tapY + i * 4.5}" r="${is3PMode ? '2.6' : '2.9'}" fill="${col}"/>`;
           }
 
-          if (doWrapTop) {
-            // 2A) REŽIM "HAD" DO NOVÉHO POĽA (presne podľa tvojej červenej čiary na fotke!):
-            //     Vyjde zo spodku/uzla sPx doprava do medzistĺpcového kanála (hranica polí), vybehne HORE nad prvky a zhora vojde do dPx v novom poli!
-            const gutterX = Math.round((xLeft - 8 - i * 4.5) * 10) / 10;
-            const topTurnY = Math.max(132, lay.devTopY - 16 - i * 4.5);
+          if (doUpwardChannel) {
+            // Čistý pravouhlý prenos v ľavej medzistĺpcovej medzere cieľového poľa (stúpa len POD modrú lištu N(FI), nikdy ju nepretína!)
+            const gutterX = Math.round((xLeft + 8 + i * 4.5) * 10) / 10;
+            const topTurnY = Math.round((lay.devTopY - 13 - i * 4) * 10) / 10;
             const botTurnY = tapY + i * 4.5;
+
+            // Ak medzi srcIdx a myIdx je iný stĺpec (napr. stĺpec 5 -> stĺpec 7 cez stĺpec 6), nakresli aj uzol ● v mieste rozbočenia kanála pred stĺpcom 6!
             bridgeSvg += `<path d="M ${sPx} ${botTurnY} L ${gutterX} ${botTurnY} L ${gutterX} ${topTurnY} L ${dPx} ${topTurnY} L ${dPx} ${lay.devTopY}" fill="none" stroke="${col}" stroke-width="${sw}"/>`;
-            // Malá smerová šípka na zvislej stúpajúcej linke v medzere polí, aby revízor hneď videl smer toku prúdu zdola hore!
-            if (i === 0 && botTurnY - topTurnY > 45) {
-              const midGy = Math.round((botTurnY + topTurnY) / 2);
-              bridgeSvg += `<polygon points="${gutterX},${midGy - 5} ${gutterX - 3},${midGy + 2} ${gutterX + 3},${midGy + 2}" fill="${col}"/>`;
-            }
           } else {
-            // 2B) KLASICKÝ VODOROVNÝ / SCHODÍKOVÝ PREPOJ (presne z sPx na dPx bez medzery!)
             const stepY = tapY + i * 4.5;
             bridgeSvg += `<path d="M ${sPx} ${stepY} L ${dPx} ${stepY} L ${dPx} ${lay.devTopY}" fill="none" stroke="${col}" stroke-width="${sw}"/>`;
           }
@@ -18301,7 +18357,7 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
         svg = bridgeSvg + svg;
       }
 
-      // B) PRESNÝ SPODNÝ NÁVRATOVÝ UZOL ● (ak sa táto vetva vracia do uzla v inom poli)
+      // B) SPODNÝ NÁVRATOVÝ UZOL ● (ak sa vetva vracia do uzla v inom poli)
       if (savedParJoin) {
         const retTargetId = it.returnTargetId || it.parentFeederId;
         const retIdx = retTargetId ? sheet.items.findIndex(x => x.id === retTargetId) : -1;
@@ -18326,17 +18382,12 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
         }
       }
 
-      // C) ČISTÉ PRIPOJENIE A2 CIEVKY (KM3 / KT / KA) NA MODRÚ LIŠTU N S UZLOM ● (ALEBO KLEMOU A2 DOĽAVA)
+      // C) PRIPOJENIE A2 CIEVKY (KM3) NA MODRÚ LIŠTU N(FI) (ktorá je vždy bezpečne HORE nad cievkou!)
       if (drawCleanCustomA2N && zoneEarth !== 'TN-C' && zoneEarth !== 'IT') {
         const has24ConverterAbove = slots.some(s => s.type === 'TRAFO' || s.type === 'PSU_24V');
         const is24Spec = String(lastSlot.spec || '').includes('24');
         if (!has24ConverterAbove && !is24Spec) {
-          const root = typeof getChainRootItem === 'function' ? getChainRootItem(it, sheet) : it;
-          const rcd2p = it._rcd2pParent || it._rcd2pCascadeRef || root?._rcd2pParent ||
-            ((it.parentRcdId || root?.parentRcdId) ? sheet.items.find(x => (x.id === it.parentRcdId || x.id === root?.parentRcdId) && (x.kind === 'RCD_2P_RENDER' || (x.kind === 'RCD' && countPolesNum(x.poles) <= 2))) : null);
-          const rcd4Id = (!it.parentFeederId && it.parentRcdId) ? it.parentRcdId : root?.parentRcdId;
-          const tapNY = rcd2p ? (rcd2p.hasN !== false ? 244 : busY.N) : ((rcd4Id && rcdBusMap?.[rcd4Id]) ? rcdBusMap[rcd4Id].subBusY.N : busY.N);
-
+          const { tapNY, rcdTypeInfo } = hcResolveSafeTopAndNeutralY(it, sheet, busY, rcdBusMap, is1F, is3PMode);
           const myXs = hcGetExactColumnPhaseXs(it, myIdx, colAreaX, colW, is3PMode, is1F, zoneEarth, sheet);
           const coilCx = is3PMode ? xMid : myXs[0];
           const coilBotY = lay.chainOutY;
@@ -18347,12 +18398,12 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
             const leftNx = is3PMode ? (leftColMid + 6) : (leftColMid + 8);
             svg += `<text x="${coilCx - 3}" y="${coilBotY + 6.2}" font-size="5.6" font-weight="800" fill="${cols.COL_N}" text-anchor="end">A2</text>`;
             svg += `<path d="M ${coilCx} ${coilBotY} L ${coilCx} ${turnY} L ${leftNx} ${turnY} L ${leftNx} ${tapNY}" fill="none" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
-            svg += `<circle cx="${leftNx}" cy="${tapNY}" r="2.7" fill="${cols.COL_N}"/>`;
+            svg += `<circle cx="${leftNx}" cy="${tapNY}" r="2.7" fill="${cols.COL_N}" data-a2-rcd-tap="${rcdTypeInfo ? escAttr(rcdTypeInfo.rcd.id) : ''}" data-a2-ny="${tapNY}"/>`;
           } else {
-            const nRightX = Math.min(xLeft + colW - 5, coilCx + 19);
+            const nRightX = Math.min(xLeft + colW - 6, coilCx + 20);
             svg += `<text x="${coilCx - 3}" y="${coilBotY + 6.2}" font-size="5.6" font-weight="800" fill="${cols.COL_N}" text-anchor="end">A2</text>`;
             svg += `<path d="M ${coilCx} ${coilBotY} L ${coilCx} ${turnY} L ${nRightX} ${turnY} L ${nRightX} ${tapNY}" fill="none" stroke="${cols.COL_N}" stroke-width="1.35"/>`;
-            svg += `<circle cx="${nRightX}" cy="${tapNY}" r="2.8" fill="${cols.COL_N}"/>`;
+            svg += `<circle cx="${nRightX}" cy="${tapNY}" r="2.8" fill="${cols.COL_N}" data-a2-rcd-tap="${rcdTypeInfo ? escAttr(rcdTypeInfo.rcd.id) : ''}" data-a2-ny="${tapNY}"/>`;
           }
         }
       }
@@ -18361,13 +18412,83 @@ window.hcSetCoilA2Mode = function(itemId, slotIdx, a2ModeVal) {
     };
   }
 
-  window.drawFeederColumn1P = wrapColumnWithExactBridgeAndSnake(prev1P, false);
-  window.drawFeederColumn3P = wrapColumnWithExactBridgeAndSnake(prev3P, true);
+  window.drawFeederColumn1P = wrapSymmetricColumnDrawer(prev1P, false);
+  window.drawFeederColumn3P = wrapSymmetricColumnDrawer(prev3P, true);
+
+  // D) GARANTOVANÉ SPOJENIE MODREJ CHRÁNENEJ LIŠTY N(FI) (PRE 4P AJ 2P CHRÁNIČ!) S KAŽDOU CIEVKOU A SVORKOU V JEHO KASKÁDE!
+  //    (Opravuje chýbajúci vodorovný úsek modrej lišty medzi stĺpcom 4 FA6 a stĺpcom 6 KM3 na fotke!)
+  const _prevBuildSvgM28 = window.buildSchematicSvg;
+  window.buildSchematicSvg = function(sheet, sheetIdx, totalPages) {
+    if (!sheet || (typeof hcIsControlSheet === 'function' && hcIsControlSheet(sheet))) {
+      return _prevBuildSvgM28(sheet, sheetIdx, totalPages);
+    }
+
+    let svg = _prevBuildSvgM28(sheet, sheetIdx, totalPages);
+    const colAreaX = 110, colW = 104;
+    const is3P = project.mode === '3P';
+    const is1F = project.supply?.phaseSystem === '1F_230';
+
+    // Pre každý prúdový chránič (2P aj 4P!) na liste zisti najpravší modrý uzol N patriaci VÝLUČNE jeho deťom/kaskáde
+    // a predĺž jeho vodorovnú modrú lištu N(FI) presne po tento uzol (bez zasahovania do iného chrániča)!
+    (sheet.items || []).forEach((rcdIt, rIdx) => {
+      if (rcdIt.kind !== 'RCD' || rcdIt.hasN === false) return;
+      const is2P = countPolesNum(rcdIt.poles) <= 2;
+      const nBusY = is2P ? 244 : ((!is3P || is1F) ? 234 : 246);
+      const rcdMid = colAreaX + rIdx * colW + colW / 2;
+      const rcdNxStart = is2P ? (rcdMid + 10) : ((!is3P || is1F) ? (rcdMid + 10) : (rcdMid + 14));
+
+      let maxOwnedNx = 0;
+      (sheet.items || []).forEach((ch, cIdx) => {
+        if (ch.id === rcdIt.id) return;
+        const chRootRcd = hcFindRootRcdForCascadeItem(ch, sheet);
+        if (!chRootRcd || chRootRcd.id !== rcdIt.id) return;
+
+        const cMid = colAreaX + cIdx * colW + colW / 2;
+        const slots = hcGetPowerChainArray(ch).filter(s => s && s.type);
+        const last = slots[slots.length - 1];
+        const hasEndCoil = Boolean(last && ['COIL_KM', 'TIME_RELAY', 'AUX_RELAY'].includes(last.type) && last.wireRole !== 'CONTACT_PASS' && !String(last.spec || '').includes('24'));
+        const showBot = window.hasBottomTerminalOutput(ch, sheet);
+
+        if (hasEndCoil) {
+          const coilCx = is3P ? cMid : (cMid - 6);
+          const nxPos = last.a2ReturnMode === 'BRIDGE_A2' && cIdx > 0
+            ? (colAreaX + (cIdx - 1) * colW + colW / 2 + (is3P ? 6 : 8))
+            : Math.min(colAreaX + cIdx * colW + colW - 6, coilCx + 20);
+          if (nxPos > maxOwnedNx) maxOwnedNx = nxPos;
+        } else if ((showBot && ch.hasN) || slots.some(s => s.type === 'PSU_24V' || s.type === 'TRAFO')) {
+          const nxPos = is3P ? (cMid + 6) : (cMid + 8);
+          if (nxPos > maxOwnedNx) maxOwnedNx = nxPos;
+        }
+      });
+
+      if (maxOwnedNx > rcdNxStart) {
+        if (is2P) {
+          const safeId = rcdIt.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const re2P = new RegExp(`<line data-rcd-n="${safeId}" x1="([^"]+)" y1="244" x2="([^"]+)" y2="244" stroke="([^"]+)" stroke-width="([^"]+)"\\/>`);
+          svg = svg.replace(re2P, (full, x1, x2, stCol, stW) =>
+            `<line data-rcd-n="${escAttr(rcdIt.id)}" x1="${x1}" y1="244" x2="${Math.max(parseFloat(x2), maxOwnedNx + 2)}" y2="244" stroke="${stCol}" stroke-width="${stW}"/>`
+          );
+        } else {
+          // 4P chránič (vodorovná modrá čiara na y=246 v 3P alebo y=234 v 1P začínajúca pri rcdMid)
+          const lineRe4P = new RegExp(`<line x1="([0-9.]+)" y1="${nBusY}" x2="([0-9.]+)" y2="${nBusY}" stroke="#1d4ed8" stroke-width="([0-9.]+)"\\/>`, 'g');
+          svg = svg.replace(lineRe4P, (full, x1, x2, sw) => {
+            const nX1 = parseFloat(x1), nX2 = parseFloat(x2);
+            // Uisti sa, že predlžujeme práve lištu tohto 4P chrániča (začína pri rcdMid)
+            if (Math.abs(nX1 - rcdNxStart) <= colW * 1.5 || (nX1 <= rcdNxStart + 5 && nX2 >= rcdNxStart)) {
+              return `<line x1="${x1}" y1="${nBusY}" x2="${Math.max(nX2, maxOwnedNx + 2)}" y2="${nBusY}" stroke="#1d4ed8" stroke-width="${sw}"/>`;
+            }
+            return full;
+          });
+        }
+      }
+    });
+
+    return svg;
+  };
 })();
 
 /* ============================================================================
-   5. PRAVÝ PANEL: TLAČIDLÁ PRE "⤴️ POKRAČOVAŤ HORE V NOVOM POLI", ROZDELENIE DLHÉHO
-      STĹPCA, ODBOČKY Z ĽUBOVOĽNÉHO PRVKU (KA2, KT1, KA3...) A KLEMOVAČKA A2
+   5. PRAVÝ PANEL: OVLÁDANIE SYMETRICKÉHO ZAROVNANIA POLÍ (ROVEŇ SUSEDA / HORE POD N / SCHODÍK)
 ============================================================================ */
 const _prevInspectorM28 = window.renderInspector;
 window.renderInspector = function() {
@@ -18391,12 +18512,11 @@ window.renderInspector = function() {
     const termToggle = editBox.querySelector('.hc-m20-term-toggle');
     if (termToggle) {
       termToggle.outerHTML = `<div style="padding:6px 8px;margin:6px 0;background:#0b1120;border:1px solid #1d4ed8;border-radius:6px;font-size:10px;color:#93c5fd;">
-        ✔ Pole končí na cievke <strong>${esc(mainLast.tag || 'A1–A2')}</strong> (A2 sa pripája na N/0V bez výstupných svoriek).
+        ✔ Pole končí na cievke <strong>${esc(mainLast.tag || 'A1–A2')}</strong> (A2 sa pripája na modrú lištu N bez výstupných svoriek).
       </div>`;
     }
   }
 
-  // A) Vlož do horného rýchleho baru v modrom boxe (#hcM25QuickSpawnBar) priame tlačidlá pre PRENOS HORE DO NOVÉHO POĽA a ROZDELENIE DLHÉHO STĹPCA!
   const quickBar = document.getElementById('hcM25QuickSpawnBar');
   if (quickBar && !document.getElementById('hcM28SnakeTools')) {
     const snakeDiv = document.createElement('div');
@@ -18404,24 +18524,22 @@ window.renderInspector = function() {
     snakeDiv.style.cssText = 'margin-top:6px;padding-top:6px;border-top:1px dashed #334155;';
     snakeDiv.innerHTML = `
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;">
-        <button type="button" class="btn btn-primary" style="justify-content:center;font-size:9.6px;padding:6px 4px;font-weight:800;white-space:normal;text-align:center;line-height:1.2;" onclick="hcSpawnNewFieldFromNode('${escAttr(it.id)}','AFTER_SOURCE_END',true,false)" title="Presne ako had na výkrese: zo spodku ${escAttr(it.tag)} vyjde čiara HORE na začiatok nového poľa a posunie ostatné polia!">
-          ⤴️ Pokračovať zo spodku<br/>HORE v novom poli →
+        <button type="button" class="btn btn-primary" style="justify-content:center;font-size:9.6px;padding:6px 4px;font-weight:800;white-space:normal;text-align:center;line-height:1.2;" onclick="hcSpawnNewFieldFromNode('${escAttr(it.id)}','AFTER_SOURCE_END',true,false)">
+          📏 Pokračovať SYMETRICKY<br/>v novom poli vedľa →
         </button>
-        <button type="button" class="btn" style="justify-content:center;font-size:9.6px;padding:6px 4px;font-weight:800;white-space:normal;text-align:center;line-height:1.2;background:#0c4a6e;border-color:#38bdf8;color:#e0f2fe;" onclick="hcSpawnNewFieldFromNode('${escAttr(it.id)}','AFTER_SOURCE_END',true,true)" title="Nechá v tomto poli spodné svorky -X a ZÁROVEŇ vytiahne uzol ● HORE do nového poľa!">
-          ⤴️ Uzol ● na svorku AJ<br/>HORE do nového poľa →
+        <button type="button" class="btn" style="justify-content:center;font-size:9.6px;padding:6px 4px;font-weight:800;white-space:normal;text-align:center;line-height:1.2;background:#0c4a6e;border-color:#38bdf8;color:#e0f2fe;" onclick="hcSpawnNewFieldFromNode('${escAttr(it.id)}','AFTER_SOURCE_END',true,true)">
+          📏 Svorka dole AJ<br/>symetricky do poľa →
         </button>
       </div>
       ${mainSlots.length >= 2 ? `
         <button type="button" class="btn" style="width:100%;justify-content:center;margin-top:5px;font-size:9.8px;font-weight:900;background:#312e81;border-color:#818cf8;color:#e0e7ff;padding:5px;" onclick="hcSplitOverflowChainToNextField('${escAttr(it.id)}', 2)">
-          ✂️ Veľa prvkov pod sebou (${mainSlots.length + 1})? Prehodiť spodné prvky HORE do nového poľa →
+          ✂️ Rozdeliť dlhý stĺpec (${mainSlots.length + 1} prvky) symetricky do nového poľa →
         </button>
       ` : ''}
     `;
     quickBar.appendChild(snakeDiv);
   }
 
-  // B) Pri každom prvku v oranžovom boxe (KT1, KT2, KM1...) pridaj 2 malé tlačidlá:
-  //    [↳ ZA KT1 →] (vodorovne vedľa) a [⤴️ Nové pole] (vytiahnuť z tohto uzla HORE na začiatok nového poľa!)
   const mainSlotRows = editBox.querySelectorAll('.cascade-box .hc-m20-slot-row');
   mainSlotRows.forEach((rowEl, sIdx) => {
     const sObj = mainSlots[sIdx];
@@ -18438,15 +18556,14 @@ window.renderInspector = function() {
       const wrapBtn = document.createElement('button');
       wrapBtn.type = 'button';
       wrapBtn.className = 'hc-m28-wrap-btn';
-      wrapBtn.title = `Odbočiť ${isCoilLike ? 'z A1 ' : 'ZA '}${sTag} a vyjsť HORE na vrch nového poľa`;
-      wrapBtn.textContent = `⤴️ Hore do poľa`;
+      wrapBtn.textContent = `📏 Sym. pole`;
+      wrapBtn.title = `Odbočiť ${isCoilLike ? 'z A1 ' : 'ZA '}${sTag} symetricky do nového poľa (pod N lištu)`;
       wrapBtn.onclick = () => window.hcSpawnNewFieldFromNode(it.id, tapCode, true, true);
 
       const tapBtn = document.createElement('button');
       tapBtn.type = 'button';
       tapBtn.className = 'hc-m28-tap-btn';
-      tapBtn.title = `Odbočiť ${isCoilLike ? 'z A1 ' : 'ZA '}${sTag} vodorovne do susedného poľa`;
-      tapBtn.textContent = isCoilLike ? `↳ A1 →` : `↳ ZA ${sTag} →`;
+      tapBtn.textContent = isCoilLike ? `↳ A1 →` : `↳ Schodík`;
       tapBtn.onclick = () => window.hcSpawnNewFieldFromNode(it.id, tapCode, false, true);
 
       btnGrp.insertBefore(wrapBtn, btnGrp.firstChild);
@@ -18469,9 +18586,6 @@ window.renderInspector = function() {
     }
   });
 
-  // C) V kartách všetkých vedľajších polí:
-  //    - Prepínač umiestnenia v poli: [↘️ Schodík v úrovni uzla] vs [⤴️ HORE na vrch nového poľa (pre A4 čitateľnosť)]
-  //    - Roletka všetkých medzibodov (ZA KA2, ZA KT1, ZA KA3, ZA KM1...)
   const master = hcGetParallelMasterItem(it, sh);
   const siblings = hcGetParallelSiblings(master, sh);
   const branchCards = editBox.querySelectorAll('.hc-m21-branch-item');
@@ -18486,7 +18600,7 @@ window.renderInspector = function() {
       const parentNodes = hcComputeAllNodePointsInColumn(parentCol, sh, {}, {});
       const curCode = br.branchTapPoint || (['MCB', 'RCBO', 'MPCB', 'MAIN_SW'].includes(parentCol.kind) ? 'AFTER_SOURCE_SLOT1' : 'AFTER_SOURCE_END');
       const tapYEst = hcResolveExactTapY(br, parentCol, sh, {}, {});
-      const isWrappedNow = hcShouldWrapBranchToTopOfNewField(br, parentCol, tapYEst);
+      const alignNow = hcGetBranchAlignMode(br, parentCol, tapYEst);
 
       const exactWrap = document.createElement('div');
       exactWrap.className = 'hc-m28-exact-tap-sel';
@@ -18497,12 +18611,16 @@ window.renderInspector = function() {
           ${parentNodes.map(pt => `<option value="${escAttr(pt.code)}" ${pt.code === curCode ? 'selected' : ''}>${esc(pt.label)}</option>`).join('')}
         </select>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:5px;">
-          <button type="button" class="btn ${!isWrappedNow ? 'btn-primary' : ''}" style="justify-content:center;font-size:9px;padding:4px;" onclick="hcSetBranchWrapToTopMode('${escAttr(br.id)}', false)">
-            ↘️ Vodorovne z uzla (schodík)
+        <div style="font-size:8.8px;color:#94a3b8;margin-top:5px;">📐 Výškové zarovnanie tohto poľa (úhľadnosť):</div>
+        <div style="display:grid;grid-template-columns:1.15fr 1fr 0.9fr;gap:3px;margin-top:2px;">
+          <button type="button" class="btn ${alignNow === 'SYMMETRIC' ? 'btn-primary' : ''}" style="justify-content:center;font-size:8.8px;padding:4px 3px;" onclick="hcSetBranchAlignMode('${escAttr(br.id)}', 'SYMMETRIC')" title="Zarovná do jednej čistej roviny so susednými vetvami pod N lištou">
+            📏 Symetricky v rovine
           </button>
-          <button type="button" class="btn ${isWrappedNow ? 'btn-primary' : ''}" style="justify-content:center;font-size:9px;padding:4px;" onclick="hcSetBranchWrapToTopMode('${escAttr(br.id)}', true)">
-            ⤴️ Vyjsť HORE na vrch poľa
+          <button type="button" class="btn ${alignNow === 'TOP_SAFE' ? 'btn-primary' : ''}" style="justify-content:center;font-size:8.8px;padding:4px 3px;" onclick="hcSetBranchAlignMode('${escAttr(br.id)}', 'TOP_SAFE')" title="Začne hneď pod modrou lištou N(FI) (pre 3–4 prvky pod sebou)">
+            ⤴️ Hore pod N lištu
+          </button>
+          <button type="button" class="btn ${alignNow === 'STEP_DOWN' ? 'btn-primary' : ''}" style="justify-content:center;font-size:8.8px;padding:4px 3px;" onclick="hcSetBranchAlignMode('${escAttr(br.id)}', 'STEP_DOWN')" title="Klasický schodík priamo pod uzlom">
+            ↘️ Schodík
           </button>
         </div>
       `;
@@ -18549,14 +18667,13 @@ window.renderInspector = function() {
         const wb = document.createElement('button');
         wb.type = 'button';
         wb.className = 'hc-m28-wrap-btn';
-        wb.textContent = `⤴️ Pole`;
-        wb.title = 'Vyjsť z tohto miesta HORE do nového poľa';
+        wb.textContent = `📏 Sym. pole`;
         wb.onclick = () => window.hcSpawnNewFieldFromNode(br.id, tapCode, true, true);
 
         const tb = document.createElement('button');
         tb.type = 'button';
         tb.className = 'hc-m28-tap-btn';
-        tb.textContent = isCoilLike ? `↳ A1 →` : `↳ ZA ${sTag} →`;
+        tb.textContent = isCoilLike ? `↳ A1 →` : `↳ ZA ${sTag}`;
         tb.onclick = () => window.hcSpawnNewFieldFromNode(br.id, tapCode, false, true);
 
         btnBox.insertBefore(wb, btnBox.firstChild);
@@ -18587,3 +18704,4 @@ if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
 </script>
 </body>
 </html>
+
