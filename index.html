@@ -19122,6 +19122,439 @@ if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
     renderAll();
   }
 })();
+/* ============================================================================
+   32. MODUL: OSTRÁ A VEĽKÁ TLAČ NA A4 (BROTHER / PDF) + VÝROBNÝ ŠTÍTOK NA
+       SAMOSTATNEJ STRANE VO VEĽKOM A ČITATEĽNOM ROZLÍŠENÍ
+       1. Prepnutie hromadnej tlače z A3 na natívny A4 landscape (žiadne 50% zmenšovanie!)
+       2. Výrazné zväčšenie písma a riadkov vo všetkých protokoloch (Sprievodný list,
+          Oteplenie, Kusová skúška 1–9, EÚ Zhoda, Návod, Legenda) pre špičkovú čitateľnosť
+       3. Skrytie pomocnej pravej editačnej tabuľky na EÚ Vyhlásení o zhode pri tlači
+       4. Samostatná strana pre VEĽKÝ VÝROBNÝ ŠTÍTOK ROZVÁDZAČA (veľké písmo, veľký QR, CE)
+============================================================================ */
+(function initModule32HighResA4PrintAndDedicatedNameplatePage() {
+  const bTitle = document.querySelector('.brand-title');
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v3.2 (Veľká A4 tlač & Samostatný veľký výrobný štítok)';
+
+  const st = document.createElement('style');
+  st.textContent = `
+    /* Veľký samostatný výrobný štítok na vlastnej strane */
+    .hc-big-np-page-box {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 8mm 4mm;
+    }
+    .hc-big-np-wrap .hc-nameplate {
+      width: 246mm !important;
+      max-width: 100% !important;
+      min-height: 132mm !important;
+      border: 3.2px solid #000000 !important;
+      border-radius: 6px !important;
+      box-shadow: none !important;
+      grid-template-columns: 25% 52% 23% !important;
+    }
+    .hc-big-np-wrap .hc-np-qr {
+      padding: 14px 12px !important;
+      border-right: 2.4px solid #000000 !important;
+    }
+    .hc-big-np-wrap .hc-np-qr > div:first-child {
+      font-size: 14px !important;
+      letter-spacing: 0.8px !important;
+    }
+    .hc-big-np-wrap .hc-np-qr svg {
+      width: 168px !important;
+      max-width: 168px !important;
+      height: auto !important;
+    }
+    .hc-big-np-wrap .hc-np-qr > div:last-child {
+      font-size: 12.5px !important;
+      line-height: 1.3 !important;
+      color: #0f172a !important;
+      font-weight: 800 !important;
+    }
+    .hc-big-np-wrap .hc-np-mfg {
+      padding: 10px 14px !important;
+      border-bottom: 2.2px solid #000000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .hc-big-np-wrap .hc-np-mfg > div:nth-child(1) {
+      font-size: 10.5px !important;
+    }
+    .hc-big-np-wrap .hc-np-mfg > div:nth-child(2) {
+      font-size: 19px !important;
+      margin: 2px 0 !important;
+    }
+    .hc-big-np-wrap .hc-np-mfg > div:nth-child(2) span {
+      font-size: 14px !important;
+    }
+    .hc-big-np-wrap .hc-np-mfg > div:nth-child(3) {
+      font-size: 11.5px !important;
+    }
+    .hc-big-np-wrap .hc-np-cell {
+      padding: 7px 12px !important;
+      border-bottom: 1.4px solid #64748b !important;
+      border-right: 1.4px solid #64748b !important;
+    }
+    .hc-big-np-wrap .hc-np-cell:nth-child(2n) {
+      border-right: none !important;
+    }
+    .hc-big-np-wrap .hc-np-lbl {
+      font-size: 10.5px !important;
+      color: #334155 !important;
+      font-weight: 800 !important;
+      margin-bottom: 2px !important;
+    }
+    .hc-big-np-wrap .hc-np-val {
+      font-size: 15.5px !important;
+      font-weight: 900 !important;
+      color: #000000 !important;
+      line-height: 1.2 !important;
+    }
+    .hc-big-np-wrap .hc-np-std {
+      padding: 8px 12px !important;
+      font-size: 13px !important;
+      font-weight: 900 !important;
+      border-top: 2.2px solid #000000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .hc-big-np-wrap .hc-np-right {
+      padding: 14px 10px !important;
+      border-left: 2.4px solid #000000 !important;
+    }
+    .hc-big-np-wrap .hc-np-logo-box {
+      padding: 10px 8px !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    .hc-big-np-wrap .hc-np-logo-box img {
+      width: 58px !important;
+      height: 58px !important;
+    }
+    .hc-big-np-wrap .hc-np-logo-box div {
+      font-size: 13px !important;
+    }
+    .hc-big-np-wrap .hc-np-right svg {
+      width: 138px !important;
+      height: 44px !important;
+    }
+    .hc-big-np-wrap .hc-np-right > div:nth-child(2) > div {
+      font-size: 11.5px !important;
+      font-weight: 800 !important;
+    }
+    .hc-big-np-wrap .hc-np-right > div:last-child {
+      padding: 8px 6px !important;
+      font-size: 12.5px !important;
+      border-width: 1.8px !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    /* ========================================================================
+       VYSOKÉ ROZLÍŠENIE A ZVÄČŠENÉ PÍSMO PRE TLAČ NA A4 (BROTHER & PDF)
+    ======================================================================== */
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 6mm 7mm;
+      }
+
+      html, body {
+        background: #ffffff !important;
+        color: #000000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+
+      /* 1. SCHÉMY ZAPOJENIA (SVG): využi celú plochu A4 na šírku na 100 % ostrosti! */
+      .a3-page.svg-sheet,
+      .a3-page.svg-sheet.fit-mode {
+        width: 282mm !important;
+        max-width: 282mm !important;
+        height: 194mm !important;
+        min-height: 0 !important;
+        aspect-ratio: auto !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        overflow: hidden !important;
+      }
+      .a3-page.svg-sheet svg {
+        width: 100% !important;
+        height: 100% !important;
+      }
+
+      /* 2. PROTOKOLY A TEXTOVÉ DOKUMENTY: žiadne stláčanie do fixnej A3 výšky, výrazne väčšie a ostré písmo! */
+      .a3-page.cover-page {
+        width: 282mm !important;
+        max-width: 282mm !important;
+        height: auto !important;
+        min-height: 192mm !important;
+        padding: 6px !important;
+        border: 1.8px solid #000000 !important;
+        box-shadow: none !important;
+        margin: 0 auto !important;
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+      .a3-page.cover-page:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+      .a3-page.cover-page .cover-inner {
+        padding: 10px 12px !important;
+        border: 1.2px solid #000000 !important;
+      }
+
+      /* Zväčšenie písma všetkých tabuliek, popisov a inputov v protokoloch pre pohodlné čítanie na A4! */
+      .a3-page.cover-page .cover-table,
+      .a3-page.cover-page .cover-table th,
+      .a3-page.cover-page .cover-table td {
+        font-size: 11.8px !important;
+        line-height: 1.32 !important;
+        padding: 4.5px 7px !important;
+        color: #000000 !important;
+      }
+      .a3-page.cover-page .doc-inp,
+      .a3-page.cover-page input.doc-inp,
+      .a3-page.cover-page select.doc-inp,
+      .a3-page.cover-page textarea.doc-inp {
+        font-size: 11.8px !important;
+        font-weight: 700 !important;
+        color: #000000 !important;
+        opacity: 1 !important;
+      }
+      .a3-page.cover-page .hc-sec-hdr {
+        font-size: 12.8px !important;
+        padding: 5px 10px !important;
+        margin-top: 8px !important;
+        background: #0f172a !important;
+        color: #ffffff !important;
+      }
+      .a3-page.cover-page .doc-legal-box {
+        font-size: 13px !important;
+        line-height: 1.55 !important;
+        padding: 14px 16px !important;
+      }
+
+      /* Na liste EÚ Vyhlásenia o zhode pri tlači schovaj inline náhľad a editačnú tabuľku auto:...,
+         pretože Výrobný štítok má hneď za ním vlastnú veľkú samostatnú stranu! */
+      .hc-eu-inline-np-grid {
+        display: none !important;
+      }
+      .hc-eu-print-ref-note {
+        display: block !important;
+      }
+
+      /* Režim samostatnej tlače iba veľkého výrobného štítku na celú A4 */
+      body.hc-big-np-only-print .topbar,
+      body.hc-big-np-only-print .sheets-bar,
+      body.hc-big-np-only-print .side-col,
+      body.hc-big-np-only-print .mobile-nav,
+      body.hc-big-np-only-print .no-print-bar {
+        display: none !important;
+      }
+      body.hc-big-np-only-print .a3-page.hc-eu-decl-only-card {
+        display: none !important;
+      }
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+/* ============================================================================
+   SAMOSTATNÁ STRANA: VEĽKÝ A ČITATEĽNÝ VÝROBNÝ ŠTÍTOK ROZVÁDZAČA (A4 LANDSCAPE)
+============================================================================ */
+window.buildDedicatedLargeNameplatePageHtml = function(pageNum, totalPages) {
+  ensurePassportFields(project);
+  const np = computeLiveNameplateData(project);
+
+  return `
+    <div class="a3-page cover-page hc-dedicated-big-np-page">
+      <div class="cover-inner" style="justify-content:space-between;">
+        <div>
+          <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:8px 12px;border-radius:6px;margin-bottom:10px;">
+            <span style="font-size:12px;font-weight:800;color:#86efac;">
+              🏷️ Samostatná strana: VEĽKÝ VÝROBNÝ ŠTÍTOK ROZVÁDZAČA (vysoká čitateľnosť pre dokumentáciu a tlač na A4)
+            </span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-success" onclick="printDedicatedBigNameplateOnly()">🖨️ Tlačiť túto stranu s veľkým štítkom (A4)</button>
+              <button type="button" class="btn" onclick="printSticker1to1()">✂️ Malá samolepka (${esc(np.labelSize)} mm)</button>
+            </div>
+          </div>
+
+          ${typeof buildHelMcoreDocHeaderHtml === 'function' ? buildHelMcoreDocHeaderHtml(
+            'VÝROBNÝ A IDENTIFIKAČNÝ ŠTÍTOK ROZVÁDZAČA NN (PRÍLOHA DOKUMENTÁCIE)',
+            `Podľa čl. 6.1 ${esc(np.standards)} • Zväčšené vyhotovenie pre technickú dokumentáciu, OPaOS a označenie rozvádzača`,
+            pageNum,
+            totalPages,
+            `Výr. č. (S/N): <strong>${esc(np.serialNo)}</strong>`
+          ) : ''}
+        </div>
+
+        <div class="hc-big-np-page-box">
+          <div class="hc-big-np-wrap">
+            ${renderNameplateCardHtml(np, false)}
+          </div>
+          <div style="margin-top:10px;font-size:11.5px;color:#334155;font-weight:700;text-align:center;">
+            ✂ Pri nalepení na dvere / bočnicu rozvádzača vystrihnite pozdĺž vonkajšieho čierneho rámika • QR kód otvára online Digitálny pas rozvádzača (schéma, kusová skúška a termín ďalšej OPaOS: <strong>${esc(np.nextOpaosDate)}</strong>).
+          </div>
+        </div>
+
+        <table class="cover-table" style="font-size:11px;margin-top:4px;">
+          <tr>
+            <td style="width:34%;"><strong>Označenie rozvádzača:</strong> ${esc(project.meta?.boardName || np.typeDesignation)}</td>
+            <td style="width:33%;"><strong>Stavba / Miesto:</strong> ${esc(project.meta?.projectName || '—')}</td>
+            <td style="width:33%;"><strong>Výrobca:</strong> HelMcore s. r. o. Košice • Tel.: 0919 261 298</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+  `;
+};
+
+window.printDedicatedBigNameplateOnly = function() {
+  if (project.activeTab !== 'eu_label_doc') {
+    project.activeTab = 'eu_label_doc';
+    renderAll();
+  }
+  document.body.classList.add('hc-big-np-only-print');
+  setTimeout(() => {
+    window.print();
+    document.body.classList.remove('hc-big-np-only-print');
+  }, 200);
+};
+
+/* ============================================================================
+   ROZDELENIE EÚ VYHLÁSENIA O ZHODE A VEĽKÉHO VÝROBNÉHO ŠTÍTKU NA 2 SAMOSTATNÉ STRANY!
+============================================================================ */
+(function upgradeEuAndNameplateToTwoCleanPages() {
+  const _prevBuildEu = window.buildEuDeclarationAndLabelHtml;
+
+  window.buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
+    let euHtml = _prevBuildEu(pageNum, totalPages);
+    const np = computeLiveNameplateData(project);
+
+    // 1. Označ kartu EÚ Vyhlásenia triedou, aby sa pri tlači oddelila od druhej strany s veľkým štítkom
+    euHtml = euHtml.replace(
+      '<div class="a3-page cover-page">',
+      '<div class="a3-page cover-page hc-eu-decl-only-card">'
+    );
+
+    // 2. Zmeň nadpis prvej strany čisto na EÚ VYHLÁSENIE O ZHODE (CE), keďže štítok má hneď za ním vlastnú stranu
+    euHtml = euHtml.replace(
+      'EÚ VYHLÁSENIE O ZHODE (CE) & VÝROBNÝ ŠTÍTOK ROZVÁDZAČA',
+      'EÚ VYHLÁSENIE O ZHODE (CE) — ROZVÁDZAČ NÍZKEHO NAPÄTIA'
+    );
+
+    // 3. Označ editačný dvojstĺpec (malý štítok + tabuľka auto:...), aby bol na obrazovke k dispozícii na úpravu,
+    //    ale pri tlači na papier sa schoval a nahradil čistým odkazom na nasledujúci samostatný list Výrobného štítku!
+    euHtml = euHtml.replace(
+      '<div style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:10px;align-items:center;">',
+      `<div class="hc-eu-print-ref-note" style="display:none;margin-top:14px;padding:12px 16px;border:1.5px solid #0f172a;border-radius:5px;background:#f8fafc;font-size:12.5px;line-height:1.5;">
+         <strong>5. Identifikácia a označenie výrobku:</strong><br/>
+         Rozvádzač je trvalo označený výrobným štítkom CE s výrobným číslom <strong>${esc(np.serialNo)}</strong>, menovitými parametrami a QR Digitálnym pasom.
+         <strong>Zväčšené vyhotovenie výrobného štítku rozvádzača tvorí samostatnú nasledujúcu stranu tejto sprievodnej dokumentácie.</strong>
+       </div>
+       <div class="hc-eu-inline-np-grid" style="display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin-top:10px;align-items:center;">`
+    );
+
+    // 4. Pripoj hneď pod EÚ Vyhlásenie o zhode DRUHÚ SAMOSTATNÚ STRANU s VEĽKÝM VÝROBNÝM ŠTÍTKOM!
+    const bigStickerPageHtml = window.buildDedicatedLargeNameplatePageHtml(pageNum + 1, totalPages);
+    return euHtml + bigStickerPageHtml;
+  };
+
+  // Aktualizuj číslovanie listov v záložkách a v renderCanvas (keďže Výrobný štítok má teraz vlastnú samostatnú stranu -> +1 list v dokumentácii!)
+  window.renderSheetTabs = function() {
+    const total = 9 + project.sheets.length;
+    let html = `<button class="sheet-tab ${project.activeTab === 'cover' ? 'active' : ''}" onclick="selectTab('cover')">01/${String(total).padStart(2,'0')} • Sprievodný list</button>`;
+    project.sheets.forEach((s, idx) => {
+      const p = idx + 2;
+      const isCtrl = typeof hcIsControlSheet === 'function' && hcIsControlSheet(s);
+      html += `<button class="sheet-tab ${isCtrl ? 'hc-sheet-tab-ctrl' : ''} ${project.activeTab === s.id ? 'active' : ''}" onclick="selectTab('${s.id}')">${String(p).padStart(2,'0')}/${String(total).padStart(2,'0')} • ${isCtrl ? '⚙️ ' : ''}${esc(s.title)}${isCtrl ? '' : ' [' + esc(s.earthing || 'TN-S') + ']'}</button>`;
+    });
+
+    const thP = 2 + project.sheets.length;
+    const rtStart = 3 + project.sheets.length;
+    const rtEnd = 5 + project.sheets.length;
+    const euP = 6 + project.sheets.length;
+    const npP = 7 + project.sheets.length;
+    const manP = 8 + project.sheets.length;
+
+    html += `<button class="sheet-tab ${project.activeTab === 'thermal_doc' ? 'active' : ''}" onclick="selectTab('thermal_doc')">${String(thP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🔥 Čl. 10 &amp; Oteplenie</button>`;
+    html += `<button class="sheet-tab ${project.activeTab === 'routine_doc' ? 'active' : ''}" onclick="selectTab('routine_doc')">${String(rtStart).padStart(2,'0')}–${String(rtEnd).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🧪 Kusová skúška (1–9)</button>`;
+    html += `<button class="sheet-tab ${project.activeTab === 'eu_label_doc' ? 'active' : ''}" onclick="selectTab('eu_label_doc')">${String(euP).padStart(2,'0')}–${String(npP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 🏷️ EÚ Zhoda &amp; Veľký štítok</button>`;
+    html += `<button class="sheet-tab ${project.activeTab === 'manual_doc' ? 'active' : ''}" onclick="selectTab('manual_doc')">${String(manP).padStart(2,'0')}/${String(total).padStart(2,'0')} • 📘 Návod (RCD &amp; SPD)</button>`;
+    html += `<button class="sheet-tab ${project.activeTab === 'strips_doc' ? 'active' : ''}" onclick="selectTab('strips_doc')">${String(total).padStart(2,'0')}/${String(total).padStart(2,'0')} • ✂️ Štítky 17,5mm &amp; Legenda</button>`;
+    html += `<button data-tab="quote_doc" class="sheet-tab hc-quote-tab ${project.activeTab === 'quote_doc' ? 'active' : ''}" onclick="selectTab('quote_doc')">💶 Cenová ponuka</button>`;
+
+    const container = document.getElementById('sheetTabsContainer');
+    if (container) container.innerHTML = html;
+
+    const addBtn = Array.from(document.querySelectorAll('.sheet-controls button')).find(b => (b.textContent || '').includes('Ďalší list'));
+    if (addBtn && !document.getElementById('btnAddCtrlSheetTop') && typeof hcCreateControlSheet === 'function') {
+      const cBtn = document.createElement('button');
+      cBtn.id = 'btnAddCtrlSheetTop';
+      cBtn.className = 'btn hc-sheet-btn-ctrl';
+      cBtn.innerHTML = '+ ⚙️ Ovládací list';
+      cBtn.onclick = () => hcCreateControlSheet();
+      addBtn.insertAdjacentElement('afterend', cBtn);
+    }
+  };
+
+  const _prevRenderCanvasM32 = window.renderCanvas;
+  window.renderCanvas = function() {
+    const stage = document.getElementById('canvasStage');
+    const totalPages = 9 + project.sheets.length;
+    const thP = 2 + project.sheets.length;
+    const rtStart = 3 + project.sheets.length;
+    const euP = 6 + project.sheets.length;
+    const manP = 8 + project.sheets.length;
+
+    if (!printModeAll && project.activeTab === 'quote_doc' && typeof buildPriceQuoteDocHtml === 'function') {
+      stage.innerHTML = buildPriceQuoteDocHtml();
+      if (typeof injectIcoControlsIntoActiveStage === 'function') injectIcoControlsIntoActiveStage();
+      return;
+    }
+
+    if (printModeAll) {
+      let html = buildCoverPageHtml(totalPages);
+      project.sheets.forEach((sh, idx) => {
+        html += `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(sh, idx, totalPages)}</div>`;
+      });
+      html += buildThermalDocHtml(thP, totalPages);
+      html += buildRoutineTestDocHtml(rtStart, totalPages);
+      html += buildEuDeclarationAndLabelHtml(euP, totalPages); // Vracia 2 samostatné strany: EÚ Zhoda (euP) + Veľký výrobný štítok (euP+1)!
+      html += buildInstructionManualDocHtml(manP, totalPages);
+      html += buildLabelsAndDoorLegendHtml(totalPages, totalPages);
+      stage.innerHTML = html;
+      return;
+    }
+
+    if (project.activeTab === 'cover') stage.innerHTML = buildCoverPageHtml(totalPages);
+    else if (project.activeTab === 'thermal_doc') stage.innerHTML = buildThermalDocHtml(thP, totalPages);
+    else if (project.activeTab === 'routine_doc') stage.innerHTML = buildRoutineTestDocHtml(rtStart, totalPages);
+    else if (project.activeTab === 'eu_label_doc') stage.innerHTML = buildEuDeclarationAndLabelHtml(euP, totalPages);
+    else if (project.activeTab === 'manual_doc') stage.innerHTML = buildInstructionManualDocHtml(manP, totalPages);
+    else if (project.activeTab === 'strips_doc') stage.innerHTML = buildLabelsAndDoorLegendHtml(totalPages, totalPages);
+    else {
+      const idx = Math.max(0, project.sheets.findIndex(s => s.id === project.activeTab));
+      stage.innerHTML = `<div class="a3-page svg-sheet fit-mode">${buildSchematicSvg(project.sheets[idx], idx, totalPages)}</div>`;
+      applyZoomToPages();
+    }
+
+    if (typeof injectIcoControlsIntoActiveStage === 'function') injectIcoControlsIntoActiveStage();
+  };
+
+  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+    renderAll();
+  }
+})();
 </script>
 </body>
 </html>
