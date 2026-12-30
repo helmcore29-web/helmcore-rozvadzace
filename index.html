@@ -19556,23 +19556,27 @@ window.printDedicatedBigNameplateOnly = function() {
   }
 })();
 /* ============================================================================
-   33. MODUL: OPRAVA SAMOSTATNEJ TLAČE VŠETKÝCH DOKUMENTOV A ŠTÍTKOV (A4 FULL-SIZE):
-       1. Popis okruhov rozvádzača (Legenda dverí): plná šírka A4, veľké čitateľné
-          písmo, žiadne orezávanie spodku pri dlhých rozvádzačoch + samostatné tlačidlo!
-       2. Pásiky 17,5 mm (1:1 na DIN lištu) + Zväčšené čitateľné samolepky RCD & SPD
-          (132 mm široké, veľké písmo) + možnosť tlačiť len pásiky alebo len legendu!
-       3. Samostatná tlač Výrobného štítku: výber Veľký na dvere (180×100 mm),
-          Stredný (135×75 mm) alebo Kompaktný (100×55 mm) s veľkým ostrým písmom!
-       4. Samostatná tlač Návodu (RCD & SPD), Kusovej skúšky a Cenovej ponuky
-          v plnom rozlíšení bez stláčania do úzkeho 190 mm pásika!
+   33. MODUL (ČISTÁ NÁHRADA BEZ REGEX CHÝB — SAMOLEPKY VĽAVO HORE NA 1. STRANE):
+       1. Pásiky 17,5 mm sú opäť čisto POD SEBOU po celých vodorovných radoch,
+          pod nimi široké čitateľné samolepky RCD (6 mes.) & SPD — všetko na 1. strane
+          hore pri okraji, aby nevznikal odpad na samolepiacom papieri A4!
+       2. Tlač samostatného Výrobného štítku: VŽDY strana 1/1 (žiadna prázdna 1. strana!),
+          umiestnený VĽAVO HORE (šetrenie samolepiaceho papiera) a zväčšený na čitateľný
+          rozmer (predvolene 155 × 85 mm, možnosť 185 × 102 mm alebo 130 × 72 mm).
+       3. Samostatná tlač Popisu okruhov na dvierka (celá A4 na výšku, veľké písmo)
+          a samostatná tlač Návodu / Kusovej skúšky bez stláčania.
 ============================================================================ */
-(function initModule33StandalonePrintPerfection() {
+(function initModule33CleanStickerAndLabels() {
   const bTitle = document.querySelector('.brand-title');
-  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v3.3 (Ostrá samostatná tlač štítkov, legendy & protokolov)';
+  if (bTitle) bTitle.textContent = 'HelMcore Rozvádzače PRO — v3.3.1 (Čistá tlač samolepiek vľavo hore & veľké štítky)';
 
   const st = document.createElement('style');
   st.textContent = `
-    /* Zväčšenie písma a čitateľnosti v 17,5 mm modulových štítkoch (šírka 17.5mm/modul ostáva 1:1!) */
+    /* Čitateľnejšie 17,5 mm modulové štítky (šírka 17,5 mm / modul ostáva 1:1!) */
+    .hc-m33-strips-stack {
+      display: block !important;
+      width: 100% !important;
+    }
     .hc-mod-lbl {
       height: 15mm !important;
       border: 0.35mm solid #000000 !important;
@@ -19582,127 +19586,144 @@ window.printDedicatedBigNameplateOnly = function() {
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
-    .hc-mod-tag {
-      font-size: 9.8px !important;
-      font-weight: 900 !important;
-      color: #000000 !important;
-    }
-    .hc-mod-txt {
-      font-size: 7.6px !important;
-      font-weight: 800 !important;
-      line-height: 1.12 !important;
-      color: #000000 !important;
-    }
-    .hc-mod-sub {
-      font-size: 6.8px !important;
-      font-weight: 800 !important;
-      color: #1e293b !important;
-    }
+    .hc-mod-tag { font-size: 9.6px !important; font-weight: 900 !important; color: #000 !important; }
+    .hc-mod-txt { font-size: 7.5px !important; font-weight: 800 !important; line-height: 1.12 !important; color: #000 !important; }
+    .hc-mod-sub { font-size: 6.8px !important; font-weight: 800 !important; color: #1e293b !important; }
 
-    /* Zväčšené a oveľa čitateľnejšie výstražné samolepky RCD (6 mes.) & SPD */
-    .hc-safety-grid {
+    /* Široké čitateľné výstražné samolepky RCD & SPD pod pásikmi */
+    .hc-m33-safety-pair {
       display: grid !important;
       grid-template-columns: 1fr 1fr !important;
-      gap: 5mm !important;
+      gap: 4mm !important;
       width: 100% !important;
-      max-width: 272mm !important;
-      margin: 4mm 0 !important;
-    }
-    .hc-safety-sticker {
-      border: 0.55mm solid #000000 !important;
-      border-radius: 2mm !important;
-    }
-    .hc-st-head-rcd, .hc-st-head-spd {
-      font-size: 11px !important;
-      padding: 2.2mm 3mm !important;
-    }
-    .hc-safety-sticker > div:nth-child(2) {
-      padding: 2.8mm 3.2mm !important;
-      font-size: 9.8px !important;
-      line-height: 1.38 !important;
-    }
-    .hc-rcd-check-cell {
-      height: 5.8mm !important;
-      line-height: 5.5mm !important;
-      font-size: 7.8px !important;
-      font-weight: 700 !important;
-      color: #334155 !important;
-      border: 0.3mm solid #475569 !important;
+      margin-top: 3mm !important;
     }
 
-    /* Samostatná samolepka výrobného štítku v čistom a veľkom rozlíšení */
-    #stickerPrintOnlyBox .hc-nameplate {
-      border: 2.4px solid #000000 !important;
+    /* Zväčšené rozmery pre samostatnú samolepku Výrobného štítku (vľavo hore bez odpadu papiera!) */
+    #stickerPrintOnlyBox.hc-np-155 .hc-nameplate {
+      width: 155mm !important;
+      height: auto !important;
+      min-height: 84mm !important;
+      border: 2.4px solid #000 !important;
       box-shadow: none !important;
     }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-nameplate {
-      width: 180mm !important;
-      min-height: 98mm !important;
-    }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-mfg > div:nth-child(2) { font-size: 15px !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-mfg > div:nth-child(3) { font-size: 9.5px !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-lbl { font-size: 8.8px !important; font-weight: 800 !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-val { font-size: 12.8px !important; font-weight: 900 !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-std { font-size: 10.5px !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-qr svg { width: 126px !important; max-width: 126px !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-qr > div:first-child { font-size: 11px !important; }
-    #stickerPrintOnlyBox.hc-st-size-180 .hc-np-qr > div:last-child { font-size: 9.8px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-mfg > div:nth-child(1) { font-size: 8.5px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-mfg > div:nth-child(2) { font-size: 14px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-mfg > div:nth-child(2) span { font-size: 11px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-mfg > div:nth-child(3) { font-size: 9.2px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-cell { padding: 4.5px 8px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-lbl { font-size: 8.2px !important; font-weight: 800 !important; color: #334155 !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-val { font-size: 11.8px !important; font-weight: 900 !important; color: #000 !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-std { font-size: 9.8px !important; padding: 5px 8px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-qr > div:first-child { font-size: 10px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-qr svg { width: 114px !important; max-width: 114px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-qr > div:last-child { font-size: 9px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-logo-box img { width: 44px !important; height: 44px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-right svg { width: 105px !important; height: 32px !important; }
+    #stickerPrintOnlyBox.hc-np-155 .hc-np-right > div:last-child { font-size: 9.5px !important; padding: 5px 4px !important; }
 
-    #stickerPrintOnlyBox.hc-st-size-135 .hc-nameplate {
-      width: 136mm !important;
-      min-height: 74mm !important;
+    #stickerPrintOnlyBox.hc-np-185 .hc-nameplate {
+      width: 185mm !important;
+      height: auto !important;
+      min-height: 100mm !important;
+      border: 2.6px solid #000 !important;
+      box-shadow: none !important;
     }
-    #stickerPrintOnlyBox.hc-st-size-135 .hc-np-mfg > div:nth-child(2) { font-size: 12.5px !important; }
-    #stickerPrintOnlyBox.hc-st-size-135 .hc-np-lbl { font-size: 7.6px !important; font-weight: 800 !important; }
-    #stickerPrintOnlyBox.hc-st-size-135 .hc-np-val { font-size: 10.8px !important; font-weight: 900 !important; }
-    #stickerPrintOnlyBox.hc-st-size-135 .hc-np-std { font-size: 9.2px !important; }
-    #stickerPrintOnlyBox.hc-st-size-135 .hc-np-qr svg { width: 102px !important; max-width: 102px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-mfg > div:nth-child(2) { font-size: 16px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-mfg > div:nth-child(3) { font-size: 10px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-cell { padding: 5.5px 10px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-lbl { font-size: 9.2px !important; font-weight: 800 !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-val { font-size: 13.4px !important; font-weight: 900 !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-std { font-size: 11px !important; padding: 6px 10px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-qr > div:first-child { font-size: 11.5px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-qr svg { width: 134px !important; max-width: 134px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-qr > div:last-child { font-size: 10.2px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-logo-box img { width: 50px !important; height: 50px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-right svg { width: 118px !important; height: 36px !important; }
+    #stickerPrintOnlyBox.hc-np-185 .hc-np-right > div:last-child { font-size: 10.8px !important; padding: 6px 4px !important; }
+
+    #stickerPrintOnlyBox.hc-np-130 .hc-nameplate {
+      width: 132mm !important;
+      height: auto !important;
+      min-height: 72mm !important;
+      border: 2.2px solid #000 !important;
+      box-shadow: none !important;
+    }
+    #stickerPrintOnlyBox.hc-np-130 .hc-np-mfg > div:nth-child(2) { font-size: 12.2px !important; }
+    #stickerPrintOnlyBox.hc-np-130 .hc-np-lbl { font-size: 7.5px !important; font-weight: 800 !important; }
+    #stickerPrintOnlyBox.hc-np-130 .hc-np-val { font-size: 10.5px !important; font-weight: 900 !important; }
+    #stickerPrintOnlyBox.hc-np-130 .hc-np-std { font-size: 8.8px !important; }
+    #stickerPrintOnlyBox.hc-np-130 .hc-np-qr svg { width: 96px !important; max-width: 96px !important; }
 
     @media print {
-      /* Zruš staré úzke 190mm obmedzenie pri všetkých samostatných tlačiach! */
-      body.hc-standalone-land-print .topbar,
-      body.hc-standalone-land-print .sheets-bar,
-      body.hc-standalone-land-print .side-col,
-      body.hc-standalone-land-print .mobile-nav,
-      body.hc-standalone-land-print .no-print-bar,
-      body.hc-standalone-port-print .topbar,
-      body.hc-standalone-port-print .sheets-bar,
-      body.hc-standalone-port-print .side-col,
-      body.hc-standalone-port-print .mobile-nav,
-      body.hc-standalone-port-print .no-print-bar {
+      /* 1. TLAČ SAMOSTATNEJ SAMOLEPKY VÝROBNÉHO ŠTÍTKU:
+            Skry celú aplikáciu cez display:none (už žiadna prázdna 1. strana!)
+            a umiestni štítok HNEĎ VĽAVO HORE (0 mm odpadu na samolepiacom papieri A4!) */
+      body.hc-sticker-print-mode > *:not(#stickerPrintOnlyBox) {
         display: none !important;
       }
+      body.hc-sticker-print-mode {
+        margin: 0 !important;
+        padding: 0 !important;
+        height: auto !important;
+        min-height: 0 !important;
+        background: #fff !important;
+      }
+      body.hc-sticker-print-mode #stickerPrintOnlyBox,
+      body.hc-sticker-print-mode #stickerPrintOnlyBox * {
+        visibility: visible !important;
+      }
+      body.hc-sticker-print-mode #stickerPrintOnlyBox {
+        display: inline-block !important;
+        position: static !important;
+        left: auto !important;
+        top: auto !important;
+        margin: 0 !important;
+        padding: 2mm !important;
+        border: 0.35mm dashed #64748b !important;
+        background: #ffffff !important;
+        page-break-before: avoid !important;
+        page-break-after: avoid !important;
+        break-inside: avoid !important;
+      }
 
-      /* A) Plnoformátová samostatná tlač na A4 NA ŠÍRKU (Návod, Kusová skúška, Pásiky 17,5mm + RCD/SPD) */
-      body.hc-standalone-land-print .a3-page.cover-page {
-        width: 282mm !important;
-        max-width: 282mm !important;
+      /* 2. SAMOSTATNÁ TLAČ PÁSIKOV 17,5mm + RCD/SPD (ZAROVNANÉ HORE NA 1. STRANE PRE SAMOLEPIACI PAPIER!) */
+      body.hc-print-strips-only .topbar,
+      body.hc-print-strips-only .sheets-bar,
+      body.hc-print-strips-only .side-col,
+      body.hc-print-strips-only .mobile-nav,
+      body.hc-print-strips-only .no-print-bar,
+      body.hc-print-strips-only .hc-m33-door-legend-section {
+        display: none !important;
+      }
+      body.hc-print-strips-only .a3-page.cover-page {
+        width: 100% !important;
+        max-width: none !important;
         min-height: 0 !important;
         height: auto !important;
         border: none !important;
         padding: 0 !important;
-        margin: 0 auto !important;
+        margin: 0 !important;
         box-shadow: none !important;
+        page-break-after: avoid !important;
+        break-after: avoid !important;
       }
-      body.hc-standalone-land-print .a3-page.cover-page .cover-inner {
-        border: 1.5px solid #000000 !important;
-        padding: 8px 10px !important;
-      }
-
-      /* Zväčšenie písma v Návode na obsluhu (RCD & SPD) pri samostatnej aj celkovej tlači! */
-      .hc-manual-print-root div[style*="font-size:9.3px"],
-      .hc-manual-print-root div[style*="font-size:9.4px"] {
-        font-size: 11.4px !important;
-        line-height: 1.42 !important;
-      }
-      .hc-manual-print-root div[style*="font-size:10px"],
-      .hc-manual-print-root div[style*="font-size:10.5px"],
-      .hc-manual-print-root span[style*="font-size:10.5px"] {
-        font-size: 12.6px !important;
+      body.hc-print-strips-only .a3-page.cover-page .cover-inner {
+        border: none !important;
+        padding: 0 !important;
+        justify-content: flex-start !important;
       }
 
-      /* B) Samostatná tlač POPISU OKRUHOV NA DVIERKA (A4 NA VÝŠKU — celá šírka strany, veľké písmo, bez odrezania!) */
-      body.hc-standalone-port-print .a3-page.cover-page {
+      /* 3. SAMOSTATNÁ TLAČ POPISU OKRUHOV NA DVIERKA (CELÁ ŠÍRKA A4 NA VÝŠKU, VEĽKÉ PÍSMO) */
+      body.hc-print-legend-only .topbar,
+      body.hc-print-legend-only .sheets-bar,
+      body.hc-print-legend-only .side-col,
+      body.hc-print-legend-only .mobile-nav,
+      body.hc-print-legend-only .no-print-bar,
+      body.hc-print-legend-only .hc-m33-strips-section {
+        display: none !important;
+      }
+      body.hc-print-legend-only .a3-page.cover-page {
         width: 196mm !important;
         max-width: 196mm !important;
         min-height: 0 !important;
@@ -19712,253 +19733,355 @@ window.printDedicatedBigNameplateOnly = function() {
         margin: 0 auto !important;
         box-shadow: none !important;
         page-break-after: auto !important;
-        break-after: auto !important;
       }
-      body.hc-standalone-port-print .a3-page.cover-page .cover-inner {
+      body.hc-print-legend-only .a3-page.cover-page .cover-inner {
         border: none !important;
         padding: 0 !important;
       }
-      body.hc-only-legend-mode .hc-strips-part-a {
-        display: none !important;
-      }
-      body.hc-only-strips-mode .hc-legend-part-b {
-        display: none !important;
-      }
-      body.hc-only-legend-mode .hc-legend-part-b {
+      body.hc-print-legend-only .hc-m33-door-legend-section {
         margin-top: 0 !important;
         page-break-before: avoid !important;
         break-before: avoid !important;
-        border: 2px solid #000000 !important;
-        padding: 10px 12px !important;
-      }
-      .hc-legend-part-b table.cover-table th,
-      .hc-legend-part-b table.cover-table td {
-        font-size: 11.5px !important;
-        padding: 5px 7px !important;
-        line-height: 1.28 !important;
-      }
-      .hc-legend-part-b tr {
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-      }
-      .hc-legend-part-b .hc-legend-safety-strip {
-        font-size: 10.4px !important;
-        line-height: 1.35 !important;
-        padding: 7px 9px !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
       }
 
-      /* Vycentrovanie samostatnej samolepky výrobného štítku na čistej A4 */
-      body.hc-sticker-print-mode #stickerPrintOnlyBox {
-        position: static !important;
-        margin: 10mm auto !important;
-        width: fit-content !important;
-        padding: 4mm !important;
-        border: 0.5mm dashed #475569 !important;
+      /* 4. SAMOSTATNÁ TLAČ NÁVODU, KUSOVEJ SKÚŠKY A CENOVEJ PONUKY V PLNOM FORMÁTE */
+      body.hc-print-doc-full .topbar,
+      body.hc-print-doc-full .sheets-bar,
+      body.hc-print-doc-full .side-col,
+      body.hc-print-doc-full .mobile-nav,
+      body.hc-print-doc-full .no-print-bar {
+        display: none !important;
+      }
+      body.hc-print-doc-full .a3-page.cover-page {
+        width: 282mm !important;
+        max-width: 282mm !important;
+        min-height: 0 !important;
+        height: auto !important;
+        margin: 0 auto !important;
+        box-shadow: none !important;
       }
     }
   `;
   document.head.appendChild(st);
 })();
 
-/* ============================================================================
-   1. PREPIS VŠETKÝCH SAMOSTATNÝCH TLAČOVÝCH FUNKCIÍ (KONIEC MINIATÚRNYM TLAČIAM!)
-============================================================================ */
-function hcRunCleanPrintWithPageRule(pageCssRule, bodyClasses = []) {
-  const pageOverride = document.createElement('style');
-  pageOverride.textContent = `@media print { ${pageCssRule} }`;
-  document.head.appendChild(pageOverride);
-  bodyClasses.forEach(c => document.body.classList.add(c));
+/* Pomocný spúšťač čistej tlače s vlastným @page pravidlom */
+function hcTriggerSinglePrint(pageCss, classesToAdd) {
+  const pageStyle = document.createElement('style');
+  pageStyle.textContent = `@media print { ${pageCss} }`;
+  document.head.appendChild(pageStyle);
+  classesToAdd.forEach(c => document.body.classList.add(c));
 
   setTimeout(() => {
     window.print();
-    bodyClasses.forEach(c => document.body.classList.remove(c));
-    pageOverride.remove();
-  }, 220);
+    classesToAdd.forEach(c => document.body.classList.remove(c));
+    pageStyle.remove();
+  }, 200);
 }
 
-// A) Samostatná tlač: Návod na montáž, obsluhu a údržbu (RCD & SPD) -> Plná A4 na šírku, veľké písmo!
-window.printManualDocA4 = function() {
-  if (project.activeTab !== 'manual_doc') { project.activeTab = 'manual_doc'; renderAll(); }
-  hcRunCleanPrintWithPageRule('@page { size: A4 landscape; margin: 6mm 7mm; }', ['hc-standalone-land-print']);
-};
-
-// B) Samostatná tlač: Kusová skúška (1–9) -> Plná A4 na šírku, veľké písmo ako v kompletnom PDF!
-window.printRoutineElaboratA4 = function() {
-  if (project.activeTab !== 'routine_doc') { project.activeTab = 'routine_doc'; renderAll(); }
-  hcRunCleanPrintWithPageRule('@page { size: A4 landscape; margin: 6mm 7mm; }', ['hc-standalone-land-print']);
-};
-
-// C) Samostatná tlač: Cenová ponuka -> Plná A4 na výšku s veľkým písmom bez orezania!
-window.printPriceQuoteA4 = function() {
-  if (project.activeTab !== 'quote_doc') { project.activeTab = 'quote_doc'; renderAll(); }
-  hcRunCleanPrintWithPageRule('@page { size: A4 portrait; margin: 8mm; }', ['hc-standalone-port-print']);
-};
-
-// D1) Samostatná tlač: IBA PÁSIKY 17,5 mm (mierka 1:1) + VEĽKÉ SAMOLEPKY RCD & SPD (na A4 na šírku — zmestí sa až 15 modulov v jednom kuse bez strihania!)
-window.printOnlyDinStripsAndSafetyStickers = function() {
-  if (project.activeTab !== 'strips_doc') { project.activeTab = 'strips_doc'; renderAll(); }
-  hcRunCleanPrintWithPageRule('@page { size: A4 landscape; margin: 7mm 8mm; }', ['hc-standalone-land-print', 'hc-only-strips-mode']);
-};
-
-// D2) Samostatná tlač: IBA POPIS OKRUHOV NA DVIERKA (Legenda rozvádzača — A4 na výšku cez celú šírku papiera, veľké čitateľné písmo, bez odseknutia spodku!)
-window.printOnlyDoorLegendPortraitA4 = function() {
-  if (project.activeTab !== 'strips_doc') { project.activeTab = 'strips_doc'; renderAll(); }
-  hcRunCleanPrintWithPageRule('@page { size: A4 portrait; margin: 7mm; }', ['hc-standalone-port-print', 'hc-only-legend-mode']);
-};
-
-// D3) Tlač oboch častí naraz (Pásiky 17,5mm + Popis okruhov na druhej strane v plnej veľkosti)
-window.printDoorLegendAndStripsA4 = function() {
-  if (project.activeTab !== 'strips_doc') { project.activeTab = 'strips_doc'; renderAll(); }
-  hcRunCleanPrintWithPageRule('@page { size: A4 landscape; margin: 7mm 8mm; }', ['hc-standalone-land-print']);
-};
-
-// E) Samostatná tlač samolepky Výrobného štítku v 3 praktických veľkostiach (vrátane VEĽKEJ 180×100 mm a STREDNEJ 136×74 mm!)
-window.printStickerCustomSize = function(modeKey) {
+/* ============================================================================
+   1. TLAČ SAMOLEPKY VÝROBNÉHO ŠTÍTKU: VŽDY STRANA 1, VĽAVO HORE (ŠETRÍ SAMOLEPIACI PAPIER!)
+      A VÄČŠÍ ČITATEĽNÝ ROZMER (155×85 mm / 185×102 mm / 132×72 mm)
+============================================================================ */
+window.printSticker1to1 = function() {
   ensurePassportFields(project);
+  // Ak mal používateľ v projekte starý malý rozmer 100x55 alebo 120x65, pri samostatnej tlači ho zväčši na dobre čitateľný 155×85 mm (ak si sám nevybral 185 alebo 130)
+  const rawSz = project.passport?.labelSize || '155x85';
   const np = computeLiveNameplateData(project);
+
   let box = document.getElementById('stickerPrintOnlyBox');
   if (!box) {
     box = document.createElement('div');
     box.id = 'stickerPrintOnlyBox';
     document.body.appendChild(box);
   }
+
   box.className = '';
-  if (modeKey === '180x100') {
-    box.classList.add('hc-st-size-180');
+  let useLandscape = false;
+  if (rawSz === '185x102' || rawSz === '180x100') {
+    box.classList.add('hc-np-185');
     box.innerHTML = renderNameplateCardHtml(np, false);
-    hcRunCleanPrintWithPageRule('@page { size: A4 landscape; margin: 8mm; }', ['hc-sticker-print-mode']);
-  } else if (modeKey === '135x75') {
-    box.classList.add('hc-st-size-135');
+  } else if (rawSz === '130x72' || rawSz === '135x75') {
+    box.classList.add('hc-np-130');
     box.innerHTML = renderNameplateCardHtml(np, false);
-    hcRunCleanPrintWithPageRule('@page { size: A4 portrait; margin: 8mm; }', ['hc-sticker-print-mode']);
-  } else {
-    // Klasická presná mierka podľa výberu v roletke (100x55 / 120x65 / 90x45)
+  } else if (rawSz === '90x45' || rawSz === '100x55') {
+    // Ak si výslovne vybral kompaktný do malej bytovej rozvodnice, vytlač presný 130mm čitateľný alebo kompaktný
     box.innerHTML = renderNameplateCardHtml(np, true);
-    hcRunCleanPrintWithPageRule('@page { size: A4 portrait; margin: 8mm; }', ['hc-sticker-print-mode']);
+  } else {
+    // Predvolený zväčšený čitateľný štítok 155 × 85 mm (zmestí sa na A4 na výšku hneď hore k okraju — spodné 2/3 samolepiaceho hárku ti ostanú!)
+    box.classList.add('hc-np-155');
+    box.innerHTML = renderNameplateCardHtml(np, false);
   }
+
+  // Okraj hore a vľavo len 5 mm -> štítok je nalepený úplne v ľavom hornom rohu 1. strany!
+  hcTriggerSinglePrint(
+    `@page { size: A4 ${useLandscape ? 'landscape' : 'portrait'}; margin: 5mm; }`,
+    ['hc-sticker-print-mode']
+  );
 };
 
-// Presmeruj aj staré tlačidlo "Tlačiť iba štítok" na čitateľný stredný/veľký rozmer podľa roletky
-window.printSticker1to1 = function() {
-  ensurePassportFields(project);
-  const sz = project.passport?.labelSize || '135x75';
-  if (sz === '180x100' || sz === '135x75') return window.printStickerCustomSize(sz);
-  return window.printStickerCustomSize('EXACT');
-};
-
-/* ============================================================================
-   2. ÚPRAVA HÁRKU ŠTÍTKOV (15 MODULOV V RADE PRI A4 LANDSCAPE + SAMOSTATNÉ TLAČIDLÁ)
-      A HÁRKU NÁVODU & VÝROBNÉHO ŠTÍTKU
-============================================================================ */
-(function upgradeStripsAndManualHtmlForStandalonePrint() {
-  // A) Označ Návod triedou hc-manual-print-root, aby mal pri tlači veľké čitateľné písmo
-  const _prevManual = window.buildInstructionManualDocHtml;
-  window.buildInstructionManualDocHtml = function(pageNum, totalPages) {
-    let html = _prevManual(pageNum, totalPages);
-    return html.replace('<div class="a3-page cover-page">', '<div class="a3-page cover-page hc-manual-print-root">');
-  };
-
-  // B) Doplň do roletky rozmerov samolepky Výrobného štítku aj veľké čitateľné rozmery 136×74 mm a 180×100 mm!
+// Pridaj do roletky na karte EÚ Zhody zväčšené rozmery samolepky (a predvolene označ 155×85 mm)
+(function addLargerSizesToEuSelect() {
   const _prevEu = window.buildEuDeclarationAndLabelHtml;
   window.buildEuDeclarationAndLabelHtml = function(pageNum, totalPages) {
+    ensurePassportFields(project);
+    if (!project.passport.labelSize || project.passport.labelSize === '120x65') {
+      project.passport.labelSize = '155x85';
+    }
     let html = _prevEu(pageNum, totalPages);
-    const np = computeLiveNameplateData(project);
+    const sz = project.passport.labelSize;
     html = html.replace(
-      /<option value="120x65"[^>]*>120 × 65 mm \(Priemyselný\)<\/option>/,
-      `<option value="120x65" ${np.labelSize === '120x65' ? 'selected' : ''}>120 × 65 mm (Priemyselný)</option>
-       <option value="135x75" ${np.labelSize === '135x75' ? 'selected' : ''}>136 × 74 mm (Väčší čitateľný na dvere)</option>
-       <option value="180x100" ${np.labelSize === '180x100' ? 'selected' : ''}>180 × 100 mm (Veľký rozvádzačový štítok)</option>`
+      /<select([^>]*onchange="updPassportField\('labelSize'[^>]*)>[\s\S]*?<\/select>/,
+      `<select$1>
+         <option value="155x85"  ${sz === '155x85'  ? 'selected' : ''}>155 × 85 mm (Väčší čitateľný — vľavo hore)</option>
+         <option value="185x102" ${sz === '185x102' ? 'selected' : ''}>185 × 102 mm (Veľký štítok — vľavo hore)</option>
+         <option value="130x72"  ${sz === '130x72'  ? 'selected' : ''}>132 × 72 mm (Stredný čitateľný — vľavo hore)</option>
+         <option value="100x55"  ${sz === '100x55'  ? 'selected' : ''}>100 × 55 mm (Malý kompaktný)</option>
+       </select>`
     );
+    html = html.replace('🖨️ Tlačiť iba štítok 1:1', '🖨️ Tlačiť samolepku štítku (vľavo hore)');
     return html;
   };
+})();
 
-  // C) Rozdeľ hárok "✂️ Štítky 17,5mm & Legenda" na jasne oddeliteľnú Časť A (pásiky až 14M v rade + veľké samolepky RCD/SPD)
-  //    a Časť B (veľký Popis okruhov na dvierka s neorezanou pätičkou) + pridaj 2 samostatné tlačidlá tlače!
-  const _prevLabels = window.buildLabelsAndDoorLegendHtml;
-  window.buildLabelsAndDoorLegendHtml = function(pageNum, totalPages) {
-    // Na A4 landscape (šírka 282 mm) sa zmestí celý 12-modulový (210 mm) aj 14-modulový (245 mm) rad DIN lišty v JEDNOM KUSE bez strihania!
-    const savedBoardMod = project.supply.boardModules;
-    let html = _prevLabels(pageNum, totalPages);
+/* ============================================================================
+   2. ČISTÝ PREPIS HÁRKU "✂️ ŠTÍTKY 17,5mm & LEGENDA" (BEZ REGEXOV — VŠETKO POD SEBOU!)
+      - Pásiky 17,5 mm sú čisto POD SEBOU (žiadne lámanie do stĺpcov vedľa seba!)
+      - Samostatné tlačidlo pre SAMOLEPIACI PAPIER (vytlačí pásiky + RCD/SPD samolepky
+        hneď od horného okraja 1. strany!)
+      - Samostatné tlačidlo pre OBYČAJNÝ PAPIER (vytlačí veľký Popis okruhov na dvierka na A4!)
+============================================================================ */
+window.printOnlyStripsOnStickerSheet = function() {
+  if (project.activeTab !== 'strips_doc') { project.activeTab = 'strips_doc'; renderAll(); }
+  // A4 landscape s malým 5mm okrajom hore -> pásiky až do 15 modulov (262,5 mm) v jednom kuse hneď pri hornom okraji samolepiaceho papiera!
+  hcTriggerSinglePrint('@page { size: A4 landscape; margin: 5mm 6mm; }', ['hc-print-strips-only']);
+};
 
-    // Prebaľ hornú časť (pásiky + samolepky RCD/SPD) do .hc-strips-part-a a spodnú Legendu dverí do .hc-legend-part-b
-    html = html.replace(
-      '<!-- ČASŤ A: VYSTRIHOVACIE PÁSIKY 17,5 mm -->',
-      '<div class="hc-strips-part-a"><!-- ČASŤ A: VYSTRIHOVACIE PÁSIKY 17,5 mm -->'
-    );
-    html = html.replace(
-      '<div class="hc-page-break"',
-      '</div><div class="hc-page-break hc-legend-part-b"'
-    );
+window.printOnlyDoorLegendA4 = function() {
+  if (project.activeTab !== 'strips_doc') { project.activeTab = 'strips_doc'; renderAll(); }
+  hcTriggerSinglePrint('@page { size: A4 portrait; margin: 7mm; }', ['hc-print-legend-only']);
+};
 
-    // Nahraď jediné tlačidlo v hornej lište dvoma jasnými samostatnými tlačidlami:
-    // 1) Tlačiť iba POPIS OKRUHOV NA DVIERKA (A4 na výšku — veľké!)
-    // 2) Tlačiť iba PÁSIKY 17,5 mm + SAMOLEPKY RCD/SPD (A4 na šírku — mierka 1:1!)
-    html = html.replace(
-      /<button class="btn btn-success" onclick="printDoorLegendAndStripsA4\(\)">[\s\S]*?<\/button>/,
-      `<button type="button" class="btn btn-success" onclick="printOnlyDoorLegendPortraitA4()" title="Vytlačí iba tabuľku Popis okruhov rozvádzača na celú A4 na výšku s veľkým čitateľným písmom">
-         🖨️ Tlačiť POPIS OKRUHOV (A4 veľký na dvierka)
-       </button>
-       <button type="button" class="btn btn-primary" onclick="printOnlyDinStripsAndSafetyStickers()" title="Vytlačí pásiky 17,5 mm (1:1) a zväčšené výstražné samolepky RCD & SPD">
-         ✂️ Tlačiť PÁSIKY 17,5mm + Samolepky RCD/SPD
-       </button>`
-    );
+window.printDoorLegendAndStripsA4 = function() {
+  window.printOnlyDoorLegendA4();
+};
 
-    // Prepočítaj pásiky tak, aby 12-modulová aj 14-modulová DIN lišta (napr. ETI ERM 18-3 má 18M, bežné skrine 12M)
-    // nerozsekávala 12M rad na 10M + 2M, ale nechala až 14 modulov (245 mm) v jednom celom pruhu!
-    const dinDevs = typeof expandPhysicalDinDevices === 'function' ? expandPhysicalDinDevices(project) : [];
-    if (dinDevs.length > 0) {
-      const modPerRow = (Number(savedBoardMod) % 18 === 0) ? 15 : 12; // 15 * 17.5mm = 262.5mm (vojde na A4 landscape 282mm!)
-      const rows = [];
-      let curRow = [], curTe = 0;
-      dinDevs.forEach(d => {
-        if (curTe + d.te > modPerRow && curRow.length > 0) {
-          rows.push(curRow);
-          curRow = [];
-          curTe = 0;
-        }
-        curRow.push(d);
-        curTe += d.te;
-      });
-      if (curRow.length > 0) rows.push(curRow);
+window.printManualDocA4 = function() {
+  if (project.activeTab !== 'manual_doc') { project.activeTab = 'manual_doc'; renderAll(); }
+  hcTriggerSinglePrint('@page { size: A4 landscape; margin: 6mm 7mm; }', ['hc-print-doc-full']);
+};
 
-      const wideStripsHtml = rows.map((r, rIdx) => `
-        <div style="margin-bottom:4.5mm;">
-          <div style="font-size:10px;font-weight:800;color:#1e293b;margin-bottom:1.2mm;">
-            ✂ Pásik štítkov na DIN lištu č. ${rIdx + 1} (mierka 1:1 — 1 modul = presne 17,5 mm • pri tlači ponechaj Mierku 100 %):
+window.printRoutineElaboratA4 = function() {
+  if (project.activeTab !== 'routine_doc') { project.activeTab = 'routine_doc'; renderAll(); }
+  hcTriggerSinglePrint('@page { size: A4 landscape; margin: 6mm 7mm; }', ['hc-print-doc-full']);
+};
+
+window.buildLabelsAndDoorLegendHtml = function(pageNum, totalPages) {
+  ensurePassportFields(project);
+  if (typeof ensureModule14Defaults === 'function') ensureModule14Defaults(project);
+  const np = computeLiveNameplateData(project);
+  const dinDevs = typeof expandPhysicalDinDevices === 'function' ? expandPhysicalDinDevices(project) : [];
+  const eq = typeof getInstalledRcdAndSpdSummary === 'function'
+    ? getInstalledRcdAndSpdSummary(project)
+    : { rcdListStr: 'osadené RCD', spdListStr: 'osadené SPD' };
+  const showStickers = project.meta?.printSafetyStickers !== false;
+
+  // Rozdeľ modulové štítky po radoch DIN lišty (12M = 210 mm alebo 15M pri 18M skrini = 262,5 mm -> čisto pod sebou!)
+  const rowCap = (Number(project.supply?.boardModules) % 18 === 0) ? 15 : 12;
+  const rows = [];
+  let curRow = [], curTe = 0;
+  dinDevs.forEach(d => {
+    if (curTe + d.te > rowCap && curRow.length > 0) {
+      rows.push(curRow);
+      curRow = [];
+      curTe = 0;
+    }
+    curRow.push(d);
+    curTe += d.te;
+  });
+  if (curRow.length > 0) rows.push(curRow);
+
+  const stripsHtml = rows.map((r, rIdx) => `
+    <div style="display:block;width:100%;margin-bottom:3.5mm;page-break-inside:avoid;">
+      <div style="font-size:9.5px;font-weight:800;color:#334155;margin-bottom:1mm;">
+        ✂ Pásik DIN lišty č. ${rIdx + 1} (mierka 1:1 — 1 modul = 17,5 mm • tlač Mierka 100 %):
+      </div>
+      <div class="hc-strip-wrap" style="padding:0;display:flex;flex-wrap:nowrap;">
+        ${r.map(d => {
+          const widthMm = +(d.te * 17.5).toFixed(1);
+          const maxChars = d.te === 1 ? 12 : (d.te === 2 ? 24 : 38);
+          return `
+            <div class="hc-mod-lbl" style="width:${widthMm}mm;flex:0 0 ${widthMm}mm;">
+              <div class="hc-mod-bar" style="background:${d.barColor};"></div>
+              <div class="hc-mod-tag">${esc(d.tag)}</div>
+              <div class="hc-mod-txt">${esc(trunc(d.shortName, maxChars))}</div>
+              <div class="hc-mod-sub">${esc(trunc(d.subInfo.split(' ')[0], d.te * 9))}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
+
+  const cutOutSafetyStickersHtml = showStickers ? `
+    <div style="display:block;width:100%;margin-top:3mm;page-break-inside:avoid;">
+      <div style="font-size:9.5px;font-weight:800;color:#334155;margin-bottom:1.2mm;">
+        ✂ Samolepiace prevádzkové a výstražné štítky na dvierka / kryt rozvádzača:
+      </div>
+      <div class="hc-m33-safety-pair">
+        <div class="hc-safety-sticker" style="border:0.5mm solid #000;">
+          <div class="hc-st-head-rcd" style="font-size:10.5px;padding:2mm 3mm;">
+            <span>🟢 SKÚŠKA PRÚDOVÉHO CHRÁNIČA</span>
+            <span>KAŽDÝCH 6 MESIACOV</span>
           </div>
-          <div class="hc-strip-wrap" style="padding:0;">
-            ${r.map(d => {
-              const widthMm = +(d.te * 17.5).toFixed(1);
-              const maxChars = d.te === 1 ? 12 : (d.te === 2 ? 24 : 38);
-              return `
-                <div class="hc-mod-lbl" style="width:${widthMm}mm;">
-                  <div class="hc-mod-bar" style="background:${d.barColor};"></div>
-                  <div class="hc-mod-tag">${esc(d.tag)}</div>
-                  <div class="hc-mod-txt">${esc(trunc(d.shortName, maxChars))}</div>
-                  <div class="hc-mod-sub">${esc(trunc(d.subInfo.split(' ')[0], d.te * 9))}</div>
-                </div>
-              `;
-            }).join('')}
+          <div style="padding:2.5mm 3mm;font-size:9.5px;line-height:1.36;">
+            <div style="margin-bottom:1.2mm;">Pre ochranu pred úrazom el. prúdom otestujte prúdové chrániče (<strong>${esc(trunc(eq.rcdListStr, 34))}</strong>) aspoň <strong>1× za pol roka</strong>:</div>
+            <div><strong>1.</strong> Pod napätím stlačte skúšobné tlačidlo <strong>„T“ (TEST)</strong> na chrániči.</div>
+            <div><strong>2.</strong> Páčka chrániča musí <strong>okamžite vypnúť</strong> do polohy <strong>0 (OFF)</strong>.</div>
+            <div><strong>3.</strong> Páčku vráťte hore do zapnutej polohy <strong>I (ON)</strong>.</div>
+            <div style="color:#b91c1c;font-weight:800;margin-top:1mm;">⚠ Ak chránič nevypne, zariadenie nepoužívajte a volajte servis!</div>
+            <div class="hc-rcd-check-grid" style="margin-top:1.8mm;">
+              <div class="hc-rcd-check-cell" style="height:5.5mm;line-height:5.2mm;font-size:7.5px;">Dátum 1</div>
+              <div class="hc-rcd-check-cell" style="height:5.5mm;line-height:5.2mm;font-size:7.5px;">Dátum 2</div>
+              <div class="hc-rcd-check-cell" style="height:5.5mm;line-height:5.2mm;font-size:7.5px;">Dátum 3</div>
+              <div class="hc-rcd-check-cell" style="height:5.5mm;line-height:5.2mm;font-size:7.5px;">Dátum 4</div>
+              <div class="hc-rcd-check-cell" style="height:5.5mm;line-height:5.2mm;font-size:7.5px;">Dátum 5</div>
+              <div class="hc-rcd-check-cell" style="height:5.5mm;line-height:5.2mm;font-size:7.5px;">Dátum 6</div>
+            </div>
+            <div style="margin-top:1.5mm;border-top:0.25mm dotted #64748b;padding-top:1mm;display:flex;justify-content:space-between;font-size:8.2px;font-weight:900;">
+              <span>HelMcore s. r. o. Košice</span>
+              <span>📞 Servis: 0919 261 298</span>
+            </div>
           </div>
         </div>
-      `).join('');
 
-      // Vymeň staré krátke 10-modulové pásiky za nové široké čitateľné pásiky
-      html = html.replace(
-        /(<div class="hc-strips-part-a">[\s\S]*?<div style="border-bottom:1\.8px solid #0f172a;[\s\S]*?<\/div>\s*<\/div>)([\s\S]*?)(<div style="margin-top:4mm;">|<\/div><div class="hc-page-break)/,
-        `$1${wideStripsHtml}$3`
-      );
-    }
+        <div class="hc-safety-sticker" style="border:0.5mm solid #000;">
+          <div class="hc-st-head-spd" style="font-size:10.5px;padding:2mm 3mm;">
+            <span>⚠️ POZOR PRI MERANÍ — OBSAHUJE SPD</span>
+            <span>Riso 500 V DC</span>
+          </div>
+          <div style="padding:2.5mm 3mm;font-size:9.5px;line-height:1.38;">
+            <div style="font-weight:800;margin-bottom:1.2mm;">Rozvádzač je vybavený zvodičom prepätia (${esc(trunc(eq.spdListStr, 32))}).</div>
+            <div>• <strong>PRED MERANÍM IZOLAČNÉHO ODPORU (500 V DC)</strong> povinne <strong>vytiahnite všetky zásuvné moduly SPD</strong> (alebo odpojte SPD od zbernice PE/PEN) podľa STN 33 2000-6!</div>
+            <div>• Neodpojenie SPD skreslí výsledok merania a môže poškodiť varistor.</div>
+            <div>• <strong>PO MERANÍ</strong> zasuňte moduly SPD späť na doraz!</div>
+            <div style="margin-top:1.8mm;padding:1.2mm 2mm;background:#fef9c3;border:0.3mm solid #ca8a04;border-radius:1mm;font-size:8.5px;font-weight:800;">
+              Kontrola po búrke: <span style="color:#15803d;">■ Zelené okienko = OK</span> &nbsp;|&nbsp; <span style="color:#dc2626;">■ Červené = vymeniť modul!</span>
+            </div>
+            <div style="margin-top:1.6mm;border-top:0.25mm dotted #64748b;padding-top:1mm;display:flex;justify-content:space-between;font-size:8.2px;font-weight:900;">
+              <span>HelMcore s. r. o. • www.helmcore.sk</span>
+              <span>📞 0919 261 298</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  ` : '';
 
-    return html;
-  };
+  const legendRowsHtml = dinDevs.map(d => `
+    <tr style="page-break-inside:avoid;">
+      <td style="text-align:center;font-weight:900;width:58px;font-size:11.2px;">${esc(d.tag)}</td>
+      <td style="font-size:11.2px;"><strong>${esc(d.shortName)}</strong></td>
+      <td style="font-size:10.8px;">${esc(d.room)}</td>
+      <td style="font-size:10.5px;font-weight:700;">${esc(d.subInfo)}</td>
+      <td style="text-align:center;font-weight:800;font-size:10.8px;">${esc(d.phaseTxt)}</td>
+      <td style="text-align:center;color:#047857;font-weight:800;font-size:10.8px;">${esc(d.rcdTag)}</td>
+      <td style="font-size:10.2px;">${esc(d.cable)}</td>
+    </tr>
+  `).join('');
 
-  if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
-    renderAll();
-  }
-})();
+  return `
+    <div class="a3-page cover-page">
+      <div class="cover-inner" style="display:block;">
+        <div class="no-print-bar" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#0f172a;color:#fff;padding:8px 12px;border-radius:6px;margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <label style="display:inline-flex;align-items:center;gap:5px;background:#1e293b;padding:4px 9px;border-radius:5px;border:1px solid #22c55e;font-size:11px;color:#86efac;cursor:pointer;">
+              <input type="checkbox" ${showStickers ? 'checked' : ''} onchange="toggleSafetyStickersPrint(this.checked)" />
+              <strong>🏷️ Samolepky RCD &amp; SPD</strong>
+            </label>
+            <button type="button" class="btn" onclick="autoBalancePhasesAllSheets()">⚖️ Rozložiť fázy L1-L2-L3</button>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary" onclick="printOnlyStripsOnStickerSheet()" title="Vytlačí iba pásiky 17,5mm a samolepky RCD/SPD hneď pri hornom okraji 1. strany (na samolepiaci papier A4)">
+              ✂️ Tlačiť SAMOLEPKY (Pásiky 17,5mm + RCD/SPD)
+            </button>
+            <button type="button" class="btn btn-success" onclick="printOnlyDoorLegendA4()" title="Vytlačí iba veľkú tabuľku Popis okruhov rozvádzača na obyčajnú A4 na dvierka">
+              🖨️ Tlačiť POPIS OKRUHOV (veľká A4 na dvierka)
+            </button>
+          </div>
+        </div>
+
+        <!-- SEKCIÁ A: SAMOLEPKY (PÁSIKY 17,5 mm POD SEBOU + RCD/SPD) -->
+        <div class="hc-m33-strips-section hc-m33-strips-stack">
+          <div style="border-bottom:1.8px solid #0f172a;padding-bottom:4px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:14.5px;font-weight:900;">ŠTÍTKY PRÍSTROJOV NA DIN LIŠTU (MIERKA 1:1 — MODUL 17,5 mm)</div>
+              <div style="font-size:10px;color:#334155;">Rozvádzač: <strong>${esc(project.meta.boardName)}</strong> (${esc(np.serialNo)}) • Čierna=L1, Hnedá=L2, Modrá=L3, Zelená=RCD, Žltá=SPD</div>
+            </div>
+            <div style="font-size:11px;font-weight:800;">List ${String(pageNum).padStart(2,'0')} / ${String(totalPages).padStart(2,'0')}</div>
+          </div>
+
+          ${stripsHtml || `<div style="padding:12px;background:#f8fafc;border:1px dashed #94a3b8;font-size:11px;">Zatiaľ nie sú v schéme osadené žiadne prístroje.</div>`}
+          ${cutOutSafetyStickersHtml}
+        </div>
+
+        <!-- SEKCIA B: TABUĽKA POPIS OKRUHOV NA VNÚTORNÚ STRANU DVIEROK -->
+        <div class="hc-page-break hc-m33-door-legend-section" style="margin-top:14px;border:2px solid #0f172a;border-radius:5px;padding:10px 12px;background:#ffffff;">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f172a;padding-bottom:6px;gap:10px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <img src="${LOGO_DATA_URL}" alt="HelMcore" style="width:46px;height:46px;object-fit:contain;background:#0b1120;padding:3px;border-radius:4px;" onerror="this.style.display='none'" />
+              <div>
+                <div style="font-size:16px;font-weight:900;">POPIS OKRUHOV ROZVÁDZAČA — ${esc(project.meta.boardName)}</div>
+                <div style="font-size:11px;color:#1e293b;">
+                  Sústava: <strong>${esc(np.earthing)}</strong> • Napätie: <strong>${esc(np.unText)}</strong> • Prívod: <strong>InA = ${np.inA} A (${esc(project.supply.incomingCable)})</strong> • Krytie: <strong>${esc(np.ip)}</strong>
+                </div>
+                <div style="font-size:10.5px;color:#0369a1;font-weight:800;">
+                  Zhotoviteľ &amp; Servis: HelMcore s. r. o. Košice • Tel.: 0919 261 298 • www.helmcore.sk • Ďalšia OPaOS do: ${esc(np.nextOpaosDate)}
+                </div>
+              </div>
+            </div>
+            <div style="width:70px;text-align:center;">
+              <div style="width:60px;margin:0 auto;">${makeQrSvgMarkup(np.qrUrl)}</div>
+              <div style="font-size:7.2px;font-weight:900;">SCHÉMA &amp; PAS</div>
+            </div>
+          </div>
+
+          <table class="cover-table" style="margin-top:6px;">
+            <thead>
+              <tr>
+                <th style="width:58px;text-align:center;font-size:11px;">Prvok</th>
+                <th style="font-size:11px;">Názov elektrického okruhu</th>
+                <th style="font-size:11px;">Miestnosť / Spotrebič</th>
+                <th style="width:105px;font-size:11px;">Istenie / Typ</th>
+                <th style="width:50px;text-align:center;font-size:11px;">Fáza</th>
+                <th style="width:62px;text-align:center;font-size:11px;">Chránič</th>
+                <th style="width:115px;font-size:11px;">Kábel</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${legendRowsHtml || `<tr><td colspan="7" style="text-align:center;color:#64748b;">Žiadne okruhy v rozvádzači.</td></tr>`}
+            </tbody>
+          </table>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;font-size:9.8px;line-height:1.35;page-break-inside:avoid;">
+            <div class="hc-legend-safety-strip" style="background:#f0fdf4;border:1.2px solid #16a34a;border-radius:4px;padding:6px 8px;">
+              <div style="font-weight:900;color:#14532d;margin-bottom:2px;">🟢 OBSLUHA: SKÚŠKA PRÚDOVÝCH CHRÁNIČOV (KAŽDÝCH 6 MESIACOV)</div>
+              Stlačte tlačidlo <strong>„T“ (TEST)</strong> na každom prúdovom chrániči (${esc(eq.rcdListStr)}) — páčka musí ihneď vypnúť do polohy <strong>0</strong>. Potom ju vráťte do polohy <strong>I</strong>. Ak nevypne, volajte servis <strong>0919 261 298</strong>.
+            </div>
+            <div class="hc-legend-safety-strip" style="background:#fefce8;border:1.2px solid #ca8a04;border-radius:4px;padding:6px 8px;">
+              <div style="font-weight:900;color:#854d0e;margin-bottom:2px;">⚡ PRE REVÍZIE / MERANIE: PREPÄŤOVÁ OCHRANA (SPD)</div>
+              Pred meraním izolačného odporu (<strong>500 V DC</strong>) <strong>vytiahnite zásuvné moduly SPD</strong> (resp. odpojte SPD od PE/PEN) a po meraní ich zasuňte späť! Po búrke skontrolujte zelený terčík stavu SPD.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+};
+
+if (document.getElementById('workspaceScreen')?.style.display === 'grid') {
+  renderAll();
+}
 </script>
 </body>
 </html>
